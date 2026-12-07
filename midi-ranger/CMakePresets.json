@@ -1,0 +1,121 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 20,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "host",
+      "displayName": "Host (unit tests)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/host",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "stm32-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake"
+    },
+    {
+      "name": "stm32-debug",
+      "displayName": "STM32 Debug (NUCLEO-H753ZI, -Og)",
+      "inherits": "stm32-base",
+      "binaryDir": "${sourceDir}/build/stm32-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "stm32-release",
+      "displayName": "STM32 Release (NUCLEO-H753ZI, -O2)",
+      "inherits": "stm32-base",
+      "binaryDir": "${sourceDir}/build/stm32-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "stm32-vcp",
+      "displayName": "STM32 Release, MIDI IN from the ST-LINK VCP (stage B)",
+      "inherits": "stm32-release",
+      "binaryDir": "${sourceDir}/build/stm32-vcp",
+      "cacheVariables": {
+        "MR_STM32_VCP_IN": "ON"
+      }
+    },
+    {
+      "name": "vst3-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "cacheVariables": {
+        "MR_BUILD_VST3": "ON",
+        "MR_SANITIZE": "OFF"
+      }
+    },
+    {
+      "name": "vst3-debug",
+      "displayName": "VST3 plugin, Debug (Reaper / CLion)",
+      "inherits": "vst3-base",
+      "binaryDir": "${sourceDir}/build/vst3-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "vst3-release",
+      "displayName": "VST3 plugin, Release",
+      "inherits": "vst3-base",
+      "binaryDir": "${sourceDir}/build/vst3-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "host",
+      "configurePreset": "host"
+    },
+    {
+      "name": "stm32-debug",
+      "configurePreset": "stm32-debug"
+    },
+    {
+      "name": "stm32-release",
+      "configurePreset": "stm32-release"
+    },
+    {
+      "name": "stm32-vcp",
+      "configurePreset": "stm32-vcp"
+    },
+    {
+      "name": "vst3-debug",
+      "configurePreset": "vst3-debug"
+    },
+    {
+      "name": "vst3-release",
+      "configurePreset": "vst3-release"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "host",
+      "configurePreset": "host",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "vst3-debug",
+      "configurePreset": "vst3-debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

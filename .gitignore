@@ -1,1 +1,15 @@
+.DS_Store
 **/.DS_Store
+build/
+cmake-build-*/
+.idea/
+.vscode/
+__pycache__/
+*.pyc
+*.wav
+*.elf
+*.hex
+*.map
+*.bin
+*.o
+midi-ranger/third_party/

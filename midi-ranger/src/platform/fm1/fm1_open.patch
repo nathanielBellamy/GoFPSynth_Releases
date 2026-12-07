@@ -1,0 +1,341 @@
+diff -ru a/app/fm_factory.c b/app/fm_factory.c
+--- a/app/fm_factory.c	2026-12-03 21:55:50
++++ b/app/fm_factory.c	2026-12-03 21:55:50
+@@ -4,7 +4,10 @@
+ 
+ /* Expand once during startup, before the audio owners are running. MIDI
+  * program changes then read SRAM without decompression or heap allocation. */
+-static uint8_t factory_raw[FM1_FM_PROGRAMS*128];
++#ifndef FM1_FM_FACTORY_BANK
++#define FM1_FM_FACTORY_BANK FM1_FM_PROGRAMS
++#endif
++static uint8_t factory_raw[FM1_FM_FACTORY_BANK*128];
+ static unsigned factory_ready;
+ static FM1_DSP_CODE void factory_init(void)
+ {
+@@ -24,9 +27,14 @@
+ FM1_DSP_CODE const uint8_t *groove_fm_factory_raw(unsigned program)
+ {
+     factory_init();
+-    return factory_raw+(program%FM1_FM_PROGRAMS)*128;
++    return factory_raw+(program%FM1_FM_FACTORY_BANK)*128;
+ }
+ FM1_DSP_CODE void groove_fm_factory(uint8_t p[156], unsigned program)
+ {
+     groove_fm_unpack(p,groove_fm_factory_raw(program));
+ }
++
++/* midi-ranger: its core, adapter and glue are compiled inside this file, so they get the
++ * -Oz that sdk/Build.ps1 gives this file (its list of control files is fixed; flash budget,
++ * plan/03). stage.sh writes unity.inc and copies the sources in as *.c.inc. */
++#include "midi_ranger/unity.inc"
+diff -ru a/app/midi_router.c b/app/midi_router.c
+--- a/app/midi_router.c	2026-12-03 21:55:50
++++ b/app/midi_router.c	2026-12-03 21:55:50
+@@ -1,6 +1,7 @@
+ /* SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception */
+ #include "instrument.h"
+ #include "fm1_engine_control.h"
++#include "midi_ranger/mr_fm1_glue.h" /* midi-ranger */
+ #include <string.h>
+ #ifdef FM1_HOST_TEST
+ #include <stdatomic.h>
+@@ -123,11 +124,12 @@
+ FM1_AUDIO_CODE void groove_midi_note(unsigned track, unsigned note, unsigned velocity)
+ {
+     if (!groove_midi_mode(track)) return;
++    if (mr_fm1_glue_seq_note(track, note, velocity)) return; /* midi-ranger: the conductor track */
+     unsigned ch = (config.channel[track >> 1] >> (4U * (track & 1U))) & 15U;
+     enqueue(track & 1U, track, config.flags & 7U, (velocity ? 0x90U : 0x80U) | ch, note, velocity);
+ }
+ FM1_AUDIO_CODE void groove_midi_track_reset(unsigned track)
+-{ enqueue(track & 1U, track, config.flags & 7U, 0xf6, 0, 0); }
++{ mr_fm1_glue_seq_reset(track); enqueue(track & 1U, track, config.flags & 7U, 0xf6, 0, 0); }
+ FM1_AUDIO_CODE void groove_midi_transport(unsigned owner, uint8_t status)
+ {
+     if (owner || !(config.flags & CLOCK_OUT) || groove_clock_mode()) return;
+@@ -219,6 +221,7 @@
+ }
+ void groove_midi_poll(void)
+ {
++    mr_fm1_glue_poll(); /* midi-ranger: run the conductor first, its notes go out below */
+     unsigned ready = fm1_midi_ready_ports();
+     for (unsigned p = 0; p < 3; ++p) {
+         if ((ready_seen & ~ready) & (1U << p)) recover(p);
+@@ -272,8 +275,14 @@
+         if (!found) break;
+     }
+ }
++/* midi-ranger: the FM-1's keys conduct; its parts come back in through _direct. */
+ int groove_midi_local(const uint8_t *m, size_t n)
+ {
++    if (mr_fm1_glue_local(m, n)) return 0;
++    return groove_midi_local_direct(m, n);
++}
++int groove_midi_local_direct(const uint8_t *m, size_t n)
++{
+     if (!m || !n || n > 3 || m[0] < 0x80 || (n > 1 && m[1] >= 128) || (n > 2 && m[2] >= 128)) return -1;
+     if (m[0] >= 0xf0) {
+         if (m[0] == 0xff) groove_midi_panic();
+@@ -319,6 +328,7 @@
+ void fm1_app_midi_received(unsigned source, const uint8_t *m, size_t n)
+ {
+     if (source >= 3 || !m || !n || n > 3) return;
++    if (mr_fm1_glue_midi_in(source, m, n)) return; /* midi-ranger: for the conductor */
+     unsigned clock = m[0] == 0xf8 || m[0] == 0xfa || m[0] == 0xfb || m[0] == 0xfc || m[0] == 0xf2;
+     if (clock && !groove_midi_clock_accept(source, m[0])) return;
+     (void)fm1_midi_post(m, n);
+--- a/app/presets.c	2026-12-04 15:10:07
++++ b/app/presets.c	2026-12-04 15:10:07
+@@ -11,8 +11,12 @@
+  * Notes are MIDI pitches; masks read from bit 0 (the first sixteenth note).
+  * Unused tracks stay empty, muted, and use the small PSG engine. */
+ enum { KEYS, BASS, ARP, LEAD, PAD, BEAT, PERC, STAB };
++#ifdef MR_FACTORY_SONGS
+ enum { ELECTRIC, BELL, ORGAN, ROUND_BASS, WARM_PAD, REED,
+        SOFT_EP, CLAV, GUITAR, MARIMBA, VIBES, BRASS, STRINGS, SUB_BASS, METAL, SOFT_LEAD };
++#else
++enum { SUB_BASS, WARM_PAD, STRINGS, SOFT_LEAD, BELL, MR_DEMO_FM_COUNT };
++#endif
+ struct part {
+     uint8_t source : 3, role : 3;
+     uint8_t tone, level, sends;
+@@ -32,6 +36,7 @@
+ /* Sixteen genre sketches. Sends are intentional per part: bass stays
+  * dry, keys get a small room, sparse leads and arps get tempo-related echoes.
+  * delay_steps counts sixteenths at the scene's initial tempo. */
++#ifdef MR_FACTORY_SONGS /* midi-ranger: no factory songs (flash budget, plan/03) */
+ static const struct scene scenes[GROOVE_FACTORY_PROJECTS] = {
+     {"NEON KEYS",   104,45,1, 8,0,0,4, 64,2,34,76, {FM(ELECTRIC,KEYS,96,4,1), FM(ROUND_BASS,BASS,92,0,0), PL(0,ARP,76,3,3), SA(BEAT,82)}},
+     {"ACID ALLEY",  130,38,1, 0,1,1,3, 38,2,42,68, {AC(1,BASS,42,0,1), DR(86), FM(SOFT_LEAD,LEAD,77,2,4)}},
+@@ -50,6 +55,7 @@
+     {"MINIMAL ROOM",124,45,1, 4,1,1,3, 46,2,45,72, {AC(1,BASS,39,0,1), DR(89), FM(CLAV,STAB,70,2,4)}},
+     {"AFTERGLOW",    68,36,0, 0,0,3,2, 90,1,42,80, {FM(SOFT_EP,KEYS,108,5,1), FM(VIBES,LEAD,90,6,3)}}
+ };
++#endif
+ #undef FM
+ #undef AC
+ #undef PS
+@@ -57,6 +63,7 @@
+ #undef DR
+ #undef SA
+ 
++#ifdef MR_FACTORY_SONGS /* midi-ranger: no factory songs (flash budget, plan/03) */
+ /* Kick, backbeat, closed hat, open hat and a small percussion response. */
+ static const uint16_t beats[8][5] = {
+     {0x0101,0x1010,0x5555,0x4000,0x0080},
+@@ -87,11 +94,18 @@
+     static const uint8_t quality[4][4] = {{0,0,1,0},{1,0,0,0},{0,1,1,0},{1,1,0,0}};
+     return quality[s->minor + 2*(s->motif & 1U)][bar];
+ }
++#endif
++#ifdef MR_FACTORY_SONGS
+ static FM1_DSP_DATA const char fm_names[FM1_FM_FACTORY_PROGRAMS][11] = {
+     "NEON KEYS ","ORBIT BELL","SOFT ORGAN","ROUND BASS","WARM AIR  ","WOOD REED ",
+     "SOFT EP   ","DRY CLAV  ","FM GUITAR ","MARIMBA   ","VIBES     ","SOFT BRASS",
+     "FM STRINGS","SUB BASS  ","METAL HIT ","SOFT LEAD "
+ };
++#else
++static FM1_DSP_DATA const char fm_names[MR_DEMO_FM_COUNT][11] = {
++    "SUB BASS  ","WARM AIR  ","FM STRINGS","SOFT LEAD ","ORBIT BELL"
++};
++#endif
+ /* Three independently voiced operator pairs: body, colour and transient.
+  * Unequal carrier levels avoid three identical full-level voices stacking. */
+ /* Pack recipe fields without changing the serialized patch layout. */
+@@ -101,6 +115,7 @@
+     uint8_t attack, decay, settle, release, body, sustain, mod_attack, mod_release, feedback;
+     struct fm_pair pair[3];
+ };
++#ifdef MR_FACTORY_SONGS
+ static FM1_DSP_DATA const struct fm_voice voices[FM1_FM_FACTORY_PROGRAMS] = {
+     {96,52,30,62,84,0,99,66,0, {{98,1,7,54,1,0,65,38},{91,1,8,60,1,0,57,58},{79,1,6,48,7,0,80,0}}},
+     {99,50,28,53,70,0,99,62,0, {{96,1,7,58,3,50,59,0},{82,2,7,48,7,0,68,0},{69,3,7,35,11,0,80,0}}},
+@@ -119,6 +134,15 @@
+     {99,65,40,72,48,0,99,76,0, {{89,1,7,65,7,31,67,0},{70,2,7,58,11,47,73,0},{56,3,7,48,13,79,78,0}}},
+     {88,60,40,71,96,90,82,75,1, {{96,1,7,45,1,0,65,83},{80,1,8,31,2,0,70,72},{71,2,6,24,1,0,74,66}}}
+ };
++#else
++static FM1_DSP_DATA const struct fm_voice voices[MR_DEMO_FM_COUNT] = {
++    {95,72,44,84,96,94,99,86,0, {{99,1,7,0,1,0,80,0},{0,1,7,0,1,0,80,0},{0,1,7,0,1,0,80,0}}},
++    {53,47,36,52,96,92,49,55,0, {{90,1,5,42,1,0,55,82},{84,1,9,34,2,0,53,76},{73,2,7,27,1,0,52,78}}},
++    {61,48,39,54,96,94,57,58,0, {{89,1,5,54,1,0,55,89},{83,1,9,36,2,0,55,83},{72,2,7,30,4,0,58,76}}},
++    {88,60,40,71,96,90,82,75,1, {{96,1,7,45,1,0,65,83},{80,1,8,31,2,0,70,72},{71,2,6,24,1,0,74,66}}},
++    {99,50,28,53,70,0,99,62,0, {{96,1,7,58,3,50,59,0},{82,2,7,48,7,0,68,0},{69,3,7,35,11,0,80,0}}}
++};
++#endif
+ static void demo_voice(uint8_t p[156], unsigned tone)
+ {
+     const struct fm_voice *sound = &voices[tone];
+@@ -138,18 +162,29 @@
+         v[16] = carrier ? pair->level : pair->mod;
+         v[18] = carrier ? pair->coarse : pair->ratio;
+         v[19] = carrier ? 0 : pair->fine; v[20] = pair->detune;
++#ifdef MR_FACTORY_SONGS
+         if (tone == ORGAN) {
+             static FM1_DSP_DATA const uint8_t levels[6] = {89,77,84,68,59,52};
+             static FM1_DSP_DATA const uint8_t ratios[6] = {1,2,3,4,6,8};
+             v[16] = levels[op]; v[18] = ratios[op]; v[19] = 0;
+             v[5] = v[6] = 99; v[15] = 1; v[20] = 7;
+         }
++#endif
+     }
+     for (unsigned i = 126; i < 130; ++i) p[i] = 99;
+     for (unsigned i = 130; i < 134; ++i) p[i] = 50;
+-    p[134] = tone == ORGAN ? 31 : 4; p[135] = sound->feedback;
++#ifdef MR_FACTORY_SONGS
++    p[134] = tone == ORGAN ? 31 : 4;
++#else
++    p[134] = 4;
++#endif
++    p[135] = sound->feedback;
+     p[136] = 1; p[137] = 28; p[138] = 35; p[141] = 1; p[142] = 4;
++#ifdef MR_FACTORY_SONGS
+     if (tone == WARM_PAD || tone == STRINGS || tone == REED) { p[139] = 2; p[143] = 2; }
++#else
++    if (tone == WARM_PAD || tone == STRINGS) { p[139] = 2; p[143] = 2; }
++#endif
+     p[144] = 24; p[155] = 63;
+ }
+ static void preset(struct groove_preset *p, const struct part *v)
+@@ -160,6 +195,7 @@
+         demo_voice(p->data, v->tone); p->program = v->tone; p->modified = 0;
+     }
+     else if (v->source == GROOVE_303) {
++#ifdef MR_FACTORY_SONGS
+         static const uint8_t bass[4][BASS303_NPARAMS] = {
+             {45,24,32,52,62,0,64,96,0,1,14,5},
+             {60,66,73,56,74,0,64,94,6,1,26,10},
+@@ -167,6 +203,10 @@
+             {34,18,20,62,42,1,64,100,0,1,20,5}
+         };
+         memcpy(p->data, bass[v->tone], BASS303_NPARAMS);
++#else
++        static const uint8_t bass[BASS303_NPARAMS] = {45,24,32,52,62,0,64,96,0,1,14,5};
++        memcpy(p->data, bass, BASS303_NPARAMS);
++#endif
+         p->program = p->data[BASS303_WAVE]; p->controls.mono = 1;
+     } else if (v->source == GROOVE_808) {
+         /* Public D8_PRESET_BYTES format: selectors, then two parameter sets.
+@@ -189,6 +229,7 @@
+                     }
+                     p->data[at++] = (uint8_t)value;
+                 }
++#ifdef MR_FACTORY_SONGS
+     } else if (v->source == GROOVE_SAMPLE) {
+         p->sampler_pads = SAMPLE_DRUM_PADS;
+         for (unsigned pad = 0; pad < SAMPLE_DRUM_PADS; ++pad) {
+@@ -206,15 +247,69 @@
+         p->program = p->data[0] = v->tone; p->data[1] = 16;
+         p->data[2] = 24; p->data[3] = v->role == BASS ? 20 : 38;
+     }
++#else
++    } else if (v->source == GROOVE_PLUCK) {
++        static const uint8_t pluck[4] = {88,70,24,48};
++        memcpy(p->data, pluck, 4);
++    }
++#endif
+     p->data[209] = v->sends;
+ }
++/* midi-ranger: factory project 1 is the conductor's ensemble. Tracks 1..7 are
++ * dedicated synth voices (2 bass, 2 pad, 2 lead, 1 pluck); Track 8 (ch 10) is
++ * the dedicated 11-voice 808 drum machine with a default 16-step beat. */
++static const char midi_ranger_name[] = "MIDI RANGER";
++static int midi_ranger_build(struct groove_project *p)
++{
++    static const struct part ensemble[GROOVE_TRACKS] = {
++        {GROOVE_DX7, BASS, SUB_BASS, 96, 0},
++        {GROOVE_303, BASS, 0, 40, 0},
++        {GROOVE_DX7, PAD, WARM_PAD, 76, 5},
++        {GROOVE_DX7, PAD, STRINGS, 68, 6},
++        {GROOVE_DX7, LEAD, SOFT_LEAD, 80, 3 + 16 * 2},
++        {GROOVE_DX7, LEAD, BELL, 72, 4 + 16 * 4},
++        {GROOVE_PLUCK, ARP, 0, 76, 3 + 16 * 2},
++        {GROOVE_808, BEAT, 0, 88, 0}
++    };
++    memset(p, 0, sizeof *p);
++    memset(p->name, ' ', sizeof p->name);
++    memcpy(p->name, midi_ranger_name, sizeof midi_ranger_name - 1);
++    p->tempo = 120;
++    p->effects[0] = 70; p->effects[1] = GROOVE_DELAY_DEFAULT;
++    p->effects[2] = 34; p->effects[3] = 76;
++    groove_sequence_defaults(&p->sequence);
++    groove_project_arp_defaults(p);
++    for (unsigned t = 0; t < GROOVE_TRACKS; ++t) preset(&p->preset[t], &ensemble[t]);
++    p->preset[7].sequence_pages = 1; /* 16-step default drum loop */
++    for (unsigned i = 0; i < 16; ++i) {
++        uint16_t d = 0;
++        if (0x1111U & (1U << i)) d |= 1U << D8_BD;
++        if (0x1010U & (1U << i)) d |= 1U << D8_CP;
++        if (0x1555U & (1U << i)) d |= 1U << D8_CH;
++        if (0x4000U & (1U << i)) d |= 1U << D8_OH;
++        if (d) {
++            p->step[7][i].drums = d;
++            p->step[7][i].velocity = (d & (1U << D8_BD)) ? 100 : 76;
++        }
++    }
++    return groove_project_valid(p) ? 0 : GROOVE_PROJECT_INVALID;
++}
+ const char *groove_factory_name(unsigned index)
+ {
++    if (index == 0) return midi_ranger_name;
++#ifdef MR_FACTORY_SONGS
+     return index < GROOVE_FACTORY_PROJECTS ? scenes[index].name : NULL;
++#else
++    return NULL;
++#endif
+ }
+ int groove_factory_build(unsigned index, struct groove_project *p)
+ {
+     if (!p || index >= GROOVE_FACTORY_PROJECTS) return GROOVE_PROJECT_INVALID;
++    if (index == 0) return midi_ranger_build(p);
++#ifndef MR_FACTORY_SONGS
++    return GROOVE_PROJECT_INVALID;
++#else
+     const struct scene *s = &scenes[index];
+     memset(p, 0, sizeof *p);
+     memset(p->name, ' ', sizeof p->name); memcpy(p->name, s->name, strlen(s->name));
+@@ -282,4 +377,5 @@
+         }
+     }
+     return groove_project_valid(p) ? 0 : GROOVE_PROJECT_INVALID;
++#endif
+ }
+diff -ru a/app/project.c b/app/project.c
+--- a/app/project.c	2026-12-03 21:55:50
++++ b/app/project.c	2026-12-03 21:56:49
+@@ -811,9 +811,13 @@
+         if (r == FM1_FLASH_BUSY) return;
+         session_pending = 1; if (r) settings_result = r;
+     }
+-    if (restore_pending && groove_project_load_slot(settings.slot) != FM1_FLASH_BUSY) {
+-        restore_pending = 0;
+-        groove_project_clean();
++    if (restore_pending) {
++        int r = groove_project_load_slot(settings.slot);
++        if (r != FM1_FLASH_BUSY) {
++            if (r) (void)groove_factory_load(0); /* midi-ranger: boot into factory ensemble when empty */
++            restore_pending = 0;
++            groove_project_clean();
++        }
+     }
+     if (!restore_pending && session_pending) {
+         int r = session_settings_load(0);
+diff -ru a/app/transfer.c b/app/transfer.c
+--- a/app/transfer.c	2026-12-03 21:55:50
++++ b/app/transfer.c	2026-12-03 21:55:50
+@@ -1,5 +1,6 @@
+ /* SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception */
+ #include "instrument.h"
++#include "midi_ranger/mr_fm1_glue.h" /* midi-ranger */
+ #include "tuning_hook.h"
+ #include "fm_patch.h"
+ #include "fm1_engine_control.h"
+@@ -37,6 +38,7 @@
+ }
+ void fm1_app_sysex(const uint8_t *m, size_t n)
+ {
++    if (mr_fm1_glue_sysex(m, n)) return; /* midi-ranger settings / patterns */
+     if (!m || n < 6 || n > sizeof incoming.bytes || m[0] != 0xf0 || m[n - 1] != 0xf7 ||
+         incoming.length)
+         return;
