@@ -2,7 +2,7 @@
 
 A 16-part **Oberheim SEM-style binaural polysynth** built on the shared GoFPSynth C11 core—combining dual band-limited VCOs, hard sync, cross-modulation, a continuously morphing SEM state-variable filter, per-voice analog slop, per-part Juno-style BBD chorus, binaural stereo voices, and an embedded [**Midi Ranger**](../midi-ranger/README.md) chord conductor.
 
-- **Download VST3 (`v1.0.0`, macOS Universal `arm64` + `x86_64`):** [`gnomerheim-v1.0.0-macos-universal-vst3.zip`](https://github.com/nathanielBellamy/releases/releases/download/v1.0.0/gnomerheim-v1.0.0-macos-universal-vst3.zip)
+- **Download VST3 (`v1.0.1`, macOS Universal `arm64` + `x86_64`):** [`gnomerheim-v1.0.1-macos-universal-vst3.zip`](https://github.com/nathanielBellamy/GoFPSynth_Releases/releases/download/v1.0.1/gnomerheim-v1.0.1-macos-universal-vst3.zip)
 - **MIDI, Mixer, Scenes & SysEx Reference:** [../docs/midi.md](../docs/midi.md)
 - **License:** [GNU GPL v3 or later](../LICENSE)
 

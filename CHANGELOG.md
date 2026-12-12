@@ -2,6 +2,25 @@
 
 All notable public releases of **GoFPSynth** (Fuzz Buck, Gnomerheim, Formula Drum) and **Midi Ranger** are documented here.
 
+## [v1.0.1] — 2026-12-12
+
+- **Midi Ranger** adds a Song editor. Record chord patterns, chain them into arrangements and capture parameter changes during playback.
+- **FM-1** adds a SONG menu, automatic saving and 16 project slots. Six voices follow the arrangement while you play Voice 7 live. Songs stay on the FM-1 when you import plug-in settings.
+- **STM32** improves clock startup and the internal clock fallback on the NUCLEO-H753ZI.
+- All four macOS plug-ins now report the suite version in the DAW and in Finder.
+
+### Downloads
+
+- **macOS 11 or later** — Download `gofpsynth-suite-v1.0.1-macos-universal-vst3.zip` for all four plug-ins, or choose individual ZIPs for Midi Ranger, Fuzz Buck, Gnomerheim and Formula Drum. Copy the bundles to `~/Library/Audio/Plug-Ins/VST3/` and rescan in your DAW. These Intel and Apple silicon builds are ad-hoc signed and have no Apple notarization.
+- **NUCLEO-H753ZI** — Choose the Fuzz Buck or standalone Midi Ranger `.bin` image.
+- **M-VAVE FM-1** — The workbench HTML includes the firmware. The standalone `.fwsc` and complete FM-1 source archive are also attached.
+
+Hardware builds are untested on physical devices for this release. Back up before flashing unofficial firmware. Read the [FM-1 guide](https://github.com/nathanielBellamy/GoFPSynth_Releases/blob/v1.0.1/midi-ranger/docs/fm1-install.md) first.
+
+Verify downloads against `SHA256SUMS.txt`. See the [source for all four projects](https://github.com/nathanielBellamy/GoFPSynth_Releases/tree/v1.0.1), [build instructions](https://github.com/nathanielBellamy/GoFPSynth_Releases/blob/v1.0.1/BUILDING.md) and [changes since v1.0.0](https://github.com/nathanielBellamy/GoFPSynth_Releases/compare/v1.0.0...v1.0.1).
+
+Midi Ranger revision `6677e58dbc8fe908aea49e557e6e979681628f02`. GPLv3+ with no warranty. See the FM-1 archive for its additional terms.
+
 ## [v1.0.0] — 2026-12-06
 
 First public release of the complete **GoFPSynth** and **Midi Ranger** instrument suite, including prebuilt macOS Universal VST3 plug-ins, M-VAVE FM-1 firmware, and clean standalone source code under GPLv3+.

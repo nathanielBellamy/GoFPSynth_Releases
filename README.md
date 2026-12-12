@@ -2,23 +2,25 @@
 
 **Garden of Forking Paths Synths (`GoFPSynth`)** and **Midi Ranger**: a family of four open-source musical instruments sharing one portable, allocation-free **C11** core—built for desktop **VST3** (macOS Universal, plus buildable on Windows/Linux), **STM32H753** bare-metal hardware, and the **M-VAVE FM-1** pocket synthesizer.
 
-Every file in this repository is published as clean, readable source code alongside prebuilt **v1.0.0** release binaries so anyone can download, play, inspect, modify, and learn from the entire stack.
+Every file in this repository is published as clean, readable source code alongside prebuilt **v1.0.1** release binaries so anyone can download, play, inspect, modify, and learn from the entire stack.
 
-> **Latest Release: [`v1.0.0`](https://github.com/nathanielBellamy/releases/releases/tag/v1.0.0)** — Universal macOS VST3 plug-ins (`arm64` + `x86_64`, macOS 11+) and M-VAVE FM-1 firmware.
+> **Latest Release: [`v1.0.1`](https://github.com/nathanielBellamy/GoFPSynth_Releases/releases/tag/v1.0.1)** — Universal macOS VST3 plug-ins (`arm64` + `x86_64`, macOS 11+) plus NUCLEO-H753ZI and M-VAVE FM-1 firmware.
 
 ---
 
 ## The Instruments
 
-| Project | What it is | Docs | Direct Download (`v1.0.0`) |
+| Project | What it is | Docs | Direct Download (`v1.0.1`) |
 |---|---|---|---|
-| **Midi Ranger** | 16-part MIDI conductor, chord engine, polyphonic arpeggiator, pattern recorder & dual-scene crossfader | [midi-ranger/README.md](midi-ranger/README.md) | [macOS VST3 (Universal)](https://github.com/nathanielBellamy/releases/releases/download/v1.0.0/midi-ranger-v1.0.0-macos-universal-vst3.zip) |
-| **Midi Ranger (M-VAVE FM-1)** | Unofficial open firmware turning the M-VAVE FM-1 into a 7-voice conducted synth ensemble + 11-voice 808 drum machine | [FM-1 Install & Play Guide](midi-ranger/docs/fm1-install.md) | [Browser Workbench (.html)](https://github.com/nathanielBellamy/releases/releases/download/v1.0.0/midi-ranger-fm1-v1.0.0-workbench.html) · [Firmware (.fwsc)](https://github.com/nathanielBellamy/releases/releases/download/v1.0.0/midi-ranger-fm1-v1.0.0.fwsc) |
-| **Fuzz Buck** | 16-part multitimbral binaural supersaw synth with fuzz, bitcrush, glitch, key-locks & built-in Midi Ranger | [fuzz-buck/README.md](fuzz-buck/README.md) | [macOS VST3 (Universal)](https://github.com/nathanielBellamy/releases/releases/download/v1.0.0/fuzz-buck-v1.0.0-macos-universal-vst3.zip) |
-| **Gnomerheim** | 16-part Oberheim SEM-style binaural polysynth with morphing filter, hard sync, X-MOD, chorus & built-in Midi Ranger | [gnomerheim/README.md](gnomerheim/README.md) | [macOS VST3 (Universal)](https://github.com/nathanielBellamy/releases/releases/download/v1.0.0/gnomerheim-v1.0.0-macos-universal-vst3.zip) |
-| **Formula Drum** | 32-track synthesized drum machine (9 drum engines, zero samples), 64-step p-lock sequencer & Octatrack-style scene morphing | [formula-drum/README.md](formula-drum/README.md) | [macOS VST3 (Universal)](https://github.com/nathanielBellamy/releases/releases/download/v1.0.0/formula-drum-v1.0.0-macos-universal-vst3.zip) |
+| **Midi Ranger** | 16-part MIDI conductor, chord engine, polyphonic arpeggiator, song arranger, pattern recorder & dual-scene crossfader | [midi-ranger/README.md](midi-ranger/README.md) | [macOS VST3 (Universal)](https://github.com/nathanielBellamy/GoFPSynth_Releases/releases/download/v1.0.1/midi-ranger-v1.0.1-macos-universal-vst3.zip) |
+| **Midi Ranger (M-VAVE FM-1)** | Unofficial open firmware turning the M-VAVE FM-1 into a song arranger with six conducted voices, a live solo voice and an 808 drum machine | [FM-1 Install & Play Guide](midi-ranger/docs/fm1-install.md) | [Browser Workbench (.html)](https://github.com/nathanielBellamy/GoFPSynth_Releases/releases/download/v1.0.1/midi-ranger-fm1-v1.0.1-workbench.html) · [Firmware (.fwsc)](https://github.com/nathanielBellamy/GoFPSynth_Releases/releases/download/v1.0.1/midi-ranger-fm1-v1.0.1.fwsc) |
+| **Fuzz Buck** | 16-part multitimbral binaural supersaw synth with fuzz, bitcrush, glitch, key-locks & built-in Midi Ranger | [fuzz-buck/README.md](fuzz-buck/README.md) | [macOS VST3 (Universal)](https://github.com/nathanielBellamy/GoFPSynth_Releases/releases/download/v1.0.1/fuzz-buck-v1.0.1-macos-universal-vst3.zip) |
+| **Gnomerheim** | 16-part Oberheim SEM-style binaural polysynth with morphing filter, hard sync, X-MOD, chorus & built-in Midi Ranger | [gnomerheim/README.md](gnomerheim/README.md) | [macOS VST3 (Universal)](https://github.com/nathanielBellamy/GoFPSynth_Releases/releases/download/v1.0.1/gnomerheim-v1.0.1-macos-universal-vst3.zip) |
+| **Formula Drum** | 32-track synthesized drum machine (9 drum engines, zero samples), 64-step p-lock sequencer & Octatrack-style scene morphing | [formula-drum/README.md](formula-drum/README.md) | [macOS VST3 (Universal)](https://github.com/nathanielBellamy/GoFPSynth_Releases/releases/download/v1.0.1/formula-drum-v1.0.1-macos-universal-vst3.zip) |
 
-Want all four desktop plug-ins in a single download? Grab the [**All-in-One macOS VST3 Suite (`gofpsynth-suite-v1.0.0-macos-universal-vst3.zip`)**](https://github.com/nathanielBellamy/releases/releases/download/v1.0.0/gofpsynth-suite-v1.0.0-macos-universal-vst3.zip) and verify downloads against [`SHA256SUMS.txt`](https://github.com/nathanielBellamy/releases/releases/download/v1.0.0/SHA256SUMS.txt).
+The [release assets](https://github.com/nathanielBellamy/GoFPSynth_Releases/releases/tag/v1.0.1) also include NUCLEO-H753ZI binaries for Midi Ranger and Fuzz Buck. Hardware builds have not been tested on devices for this release. See [BUILDING.md](BUILDING.md) for board details.
+
+Want all four desktop plug-ins in a single download? Grab the [**All-in-One macOS VST3 Suite (`gofpsynth-suite-v1.0.1-macos-universal-vst3.zip`)**](https://github.com/nathanielBellamy/GoFPSynth_Releases/releases/download/v1.0.1/gofpsynth-suite-v1.0.1-macos-universal-vst3.zip) and verify downloads against [`SHA256SUMS.txt`](https://github.com/nathanielBellamy/GoFPSynth_Releases/releases/download/v1.0.1/SHA256SUMS.txt).
 
 ---
 
@@ -50,7 +52,7 @@ Want all four desktop plug-ins in a single download? Grab the [**All-in-One macO
 
 All four VST3 bundles are compiled as **Universal macOS binaries (`arm64` Apple Silicon + `x86_64` Intel, macOS 11.0+)**, statically linked against system frameworks only, and validated against Steinberg's VST3 Validator (47/47 tests passed).
 
-1. Download either the [all-in-one suite](https://github.com/nathanielBellamy/releases/releases/download/v1.0.0/gofpsynth-suite-v1.0.0-macos-universal-vst3.zip) or individual `.zip` files from the [`v1.0.0` release](https://github.com/nathanielBellamy/releases/releases/tag/v1.0.0).
+1. Download either the [all-in-one suite](https://github.com/nathanielBellamy/GoFPSynth_Releases/releases/download/v1.0.1/gofpsynth-suite-v1.0.1-macos-universal-vst3.zip) or individual `.zip` files from the [`v1.0.1` release](https://github.com/nathanielBellamy/GoFPSynth_Releases/releases/tag/v1.0.1).
 2. Unzip and move the `.vst3` bundle(s) to your macOS VST3 folder:
    ```sh
    mkdir -p ~/Library/Audio/Plug-Ins/VST3

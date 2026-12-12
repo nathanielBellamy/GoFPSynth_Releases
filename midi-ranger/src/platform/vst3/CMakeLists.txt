@@ -18,7 +18,7 @@ set(SMTG_ENABLE_VST3_HOSTING_EXAMPLES OFF)
 set(SMTG_ENABLE_VSTGUI_SUPPORT ON)
 set(SMTG_BUILD_UNIVERSAL_BINARY OFF)
 set(SMTG_RUN_VST_VALIDATOR ON)
-set(SMTG_CREATE_PLUGIN_LINK ON)
+option(SMTG_CREATE_PLUGIN_LINK "Link built plug-ins into the user VST3 directory" ON)
 add_subdirectory(${MR_VST3_SDK_DIR} ${CMAKE_BINARY_DIR}/vst3sdk EXCLUDE_FROM_ALL)
 
 # The SDK sets these in its own directory scope only; smtg_add_vst3plugin needs
@@ -121,4 +121,8 @@ if(APPLE)
     add_test(NAME vst3_theme_switch COMMAND mr_vst3_editor_snapshot
         $<TARGET_BUNDLE_DIR:midi-ranger-vst3> ${CMAKE_BINARY_DIR}/midi-ranger-editor-switched.png)
     set_tests_properties(vst3_theme_switch PROPERTIES ENVIRONMENT "MR_VST3_THEME=amber;MR_VST3_SWITCH_THEME=ice")
+    # The Song editor (plan/05) open over the editor on a demo song: midi-ranger-song.png.
+    add_test(NAME vst3_song COMMAND mr_vst3_editor_snapshot
+        $<TARGET_BUNDLE_DIR:midi-ranger-vst3> ${CMAKE_BINARY_DIR}/midi-ranger-song.png)
+    set_tests_properties(vst3_song PROPERTIES ENVIRONMENT "MR_VST3_OPEN_SONG=1")
 endif()

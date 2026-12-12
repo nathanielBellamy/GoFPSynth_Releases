@@ -1,10 +1,11 @@
 # midi-ranger on the M-VAVE FM-1: install, use, go back
 
-midi-ranger turns the FM-1 into a **7-voice multitimbral synth ensemble + dedicated 11-voice 808
-drum machine**. You play chords on its keys (or from any MIDI keyboard), and 7 synth voices play
-their own parts (two bass, two pad, two lead, and pluck arp) while Track 8 runs the 808 drum
-sequencer independently. It's built on M-VAVE's official open firmware, **FM1 Open V14**, with a
-dedicated 4-menu hardware UI tailored to the FM-1's physical panel.
+midi-ranger turns the FM-1 into a **multitimbral synth ensemble + dedicated 11-voice 808 drum
+machine + song arranger**. You play chords on its keys (or from any MIDI keyboard), and 6 synth
+voices play their own parts (two bass, two pad, an arp lead and a pluck) while Track 8 runs the 808
+drum sequencer independently. Record chord patterns, chain them into a song, and solo live on
+Voice 7 while the song conducts the band. It's built on M-VAVE's official open firmware, **FM1 Open
+V14**, with a dedicated 5-menu hardware UI tailored to the FM-1's physical panel.
 
 > **No warranty (GPLv3).** Flashing firmware is at your own risk. A failed flash can leave the
 > FM-1 unable to start; recovering it then needs extra tools (see *If it goes wrong*).
@@ -22,12 +23,9 @@ dedicated 4-menu hardware UI tailored to the FM-1's physical panel.
 
 ## 1. Get the firmware
 
-From the [**`v1.0.0` Release page**](https://github.com/nathanielBellamy/releases/releases/tag/v1.0.0):
-- Download [**`midi-ranger-fm1-v1.0.0-workbench.html`**](https://github.com/nathanielBellamy/releases/releases/download/v1.0.0/midi-ranger-fm1-v1.0.0-workbench.html) — the browser updater page with the firmware built in.
-- [**`midi-ranger-fm1-v1.0.0.fwsc`**](https://github.com/nathanielBellamy/releases/releases/download/v1.0.0/midi-ranger-fm1-v1.0.0.fwsc) is the same firmware on its own.
-- [**`midi-ranger-fm1-v1.0.0-source.tar.gz`**](https://github.com/nathanielBellamy/releases/releases/download/v1.0.0/midi-ranger-fm1-v1.0.0-source.tar.gz) is the complete GPLv3 corresponding source tree used to build this firmware.
-
-[`SHA256SUMS.txt`](https://github.com/nathanielBellamy/releases/releases/download/v1.0.0/SHA256SUMS.txt) lists every file's checksum. To verify on macOS/Linux: `shasum -a 256 <file>`.
+Download `midi-ranger-fm1-v1.0.1-workbench.html` from the [v1.0.1 release](https://github.com/nathanielBellamy/GoFPSynth_Releases/releases/tag/v1.0.1).
+The updater includes the firmware. The separate `.fwsc` file contains the same image.
+Check the download against `SHA256SUMS.txt` before use.
 
 ## 2. Back up your FM-1
 
@@ -46,7 +44,7 @@ update can erase them.
 
 ## 3. Install
 
-1. Save `midi-ranger-fm1-v1.0.0-workbench.html` and open it in desktop Chrome or Edge. Open the
+1. Save `midi-ranger-fm1-…-workbench.html` and open it in desktop Chrome or Edge. Open the
    file itself, not a preview inside another site.
 2. Open **Device update**. Connect the FM-1 with the USB cable and switch it on.
 3. Tick *"I have backed up the sounds, projects and samples I want to keep"*, click
@@ -64,7 +62,7 @@ The `.fwsc` on its own can also go in with **M-UPGRADE**, M-VAVE's updater for m
 
 ## 4. Play
 
-midi-ranger replaces the FM-1's screen UI with a clean **4-menu system** matched to the physical
+midi-ranger replaces the FM-1's screen UI with a clean **5-menu system** matched to the physical
 encoder silkscreen (`SELECT`, `ALGO`, `K1–K4`, `PRESETS`, `MASTER`) and full button/key LED
 backlights. FM1 Open's sound engine, DX7/303/PSG/Pluck/808 voices, 64-step drum sequencer,
 recording, projects and Bluetooth stay. Samples are not part of this firmware: Tracks 1–7 are
@@ -73,20 +71,23 @@ drum machine.
 
 1. On a freshly flashed unit (empty user slot), the **MIDI RANGER** factory project loads
    automatically at boot (or press **SAVE**, turn **SELECT/PRESETS** to **F MIDI RANGER**, turn
-   **K1** to *LOAD* and press **SAVE**). That sets the 7 synth voices (DX7 sub bass, 303 bass,
-   warm pad, strings, soft lead, bell, pluck arp) plus a 16-step 808 beat on Track 8.
-2. In **MIDI-RANGER** (the start menu), hold keys to conduct chords across Parts 1–7. One key =
-   major, two = minor, three = dominant 7th, four or more = minor 7th (lowest key = root).
+   **K1** to *LOAD* and press **SAVE**). That sets the 6 conducted synth voices (DX7 sub bass, 303
+   bass, warm pad, strings, bell arp lead, pluck arp), the solo lead on Voice 7 and a 16-step 808
+   beat on Track 8.
+2. In **MIDI-RANGER** (the start menu), hold keys to conduct chords across Parts 1–6. Default mode
+   is **Casio** (1 key = major, 2 = minor, 3 = dominant 7th, 4+ = minor 7th, lowest key = root).
+   Press **`SCL`** (or turn **`ALGO`** one click to **`DETECT`**) to switch between **Casio**,
+   **Fingered**, **Diatonic** (with Key, Scale, and Reach), and **Memory** modes.
 3. Press **PLAY** to start/stop the 808 drum sequencer. **HOME + SEQ** taps the tempo.
-4. Press **FX + GLO** simultaneously at any time to cycle through the **4 top-level menus**:
-   **MIDI-RANGER → VOICE → DRUM → MIX**.
+4. Press **FX + GLO** simultaneously at any time to cycle through the **5 top-level menus**:
+   **MIDI-RANGER → SONG → VOICE → DRUM → MIX**. **SEQ** jumps between MIDI-RANGER and SONG.
 
-**Shared hardware layout across all 4 menus**
+**Shared hardware layout across all 5 menus**
 
 | Control | Function |
 |---|---|
-| **FX + GLO** | Cycle top-level menu: **MIDI-RANGER → VOICE → DRUM → MIX** |
-| **SELECT** *(top-left)* | Active Part (1–7, or 1–16 on Dest) / Synth Voice (1–7) / Drum Voice (1–11) / Mix Channel (1–18) |
+| **FX + GLO** | Cycle top-level menu: **MIDI-RANGER → SONG → VOICE → DRUM → MIX** |
+| **SELECT** *(top-left)* | Active Part (1–6, or 1–16 on Dest) / Song Pattern (1–8) or Chain Step / Synth Voice (1–7) / Drum Voice (1–11) / Mix Channel (1–18) |
 | **ALGO** | Sub-page within the current menu |
 | **K1–K4** | The 4 parameters shown at the bottom of the screen |
 | **PRESETS** *(top-right)* | FM-1 Preset (Ranger / Voice), Step Cursor (Drum), Bank / FX page (Mix) |
@@ -95,30 +96,40 @@ drum machine.
 | **PLAY** | Start / Stop sequencer & transport (**HOME + SEQ** = tap tempo, **HOME + PLAY** = panic) |
 | **ARP** hold | Toggle Midi-Ranger bypass on / off |
 | **OCT− / OCT+** | Keyboard octave down / up (or 16-step page in Drum step mode) |
-| **SAVE** | Open **PROJECT** modal (`SELECT`/`PRESETS` = slot `F` or `1–16`, `K1` = `LOAD`/`SAVE`, `SAVE` = confirm) |
+| **SAVE** | Open **PROJECT** modal in **SAVE** mode (`SELECT`/`PRESETS`/`K2` = slot `F` or `1–16`, `K1`/`ALGO` = `LOAD`/`SAVE`, `SAVE` = confirm). Saves both FM-1 sounds/drums and Midi-Ranger settings |
 | **HOME + GLO** | Open **BLUETOOTH** modal (`K1` radio, `K2` host/dev role, `K3` MIDI/INT clock, `K4` device, `SAVE` scan/connect/disconnect) |
 
-**The 4 menus**
+**The 5 menus**
 
 1. **MIDI-RANGER (`MR:`):** Conduct chords on the 27 keys. The `PART` home page (`HOME`) shows
-   Parts 1–7 with `K1 Enable`, `K2 Engine` (`DX7/303/PSG/PLK`), `K3 Preset`, `K4 Gain` (`ARP` tap
-   also toggles part enable). Turn `ALGO` (or jump with `EDIT` = Voice, `SCL` = Rhythm, `ENV` =
-   Feel, `LFO` = Chance, `SEQ` = Pattern, `FX` = Dest) to edit every voicing, rhythm, feel, chance,
-   echo, vintage, pattern, detection, and ensemble setting 4 parameters at a time.
-2. **VOICE (`VC:`):** Standard FM-1 synth editor for Synth Voices 1–7 (`DX7`, `303`, `PSG`,
+   Parts 1–6 with `K1 Enable`, `K2 Engine` (`DX7/303/PSG/PLK`), `K3 Preset`, `K4 Gain` (`ARP` tap
+   also toggles part enable), and the active chord (or chord mode/key/scale when idle). Press
+   **`SCL`** for **`DETECT`** (global chord `Mode`, `Key`, `Scale`, `Reach`), or turn `ALGO` /
+   jump with `EDIT` = Voice 1/2, `ENV` = Rhythm/Feel, `LFO` = Chance/Random, `FX` = Dest to edit
+   every per-part and global ensemble setting 4 parameters at a time (`HOLD` page: Hold, Chords).
+   `REC` records a song take (below); `SEQ` jumps to SONG.
+2. **SONG (`SONG:`):** Chord patterns, a chain of them, and live P-locks (see *Songs* below).
+   `ALGO` pages: **PLAY** (`K1 Mode` Off/Pat/Song, `K2 Rec Bars`, `K3 Quantize`, `K4 Solo Ch`),
+   **CHAIN** (`SELECT` = chain step, `K1 Pattern` (turn on `+ ADD` to append the selected pattern),
+   `K2 Repeats`, `K3 Delete` (turn left), `K4 Loop`), **LOCKS** (`K1 P-Lock` arm, `K2 Locks`: how many
+   the pattern has (turn left to drop the newest), `K4 Drums`: lock the mixer's current 808 mutes
+   onto the pattern). A red dot in the top bar = a song take is cued or recording.
+   White keys 1–8 launch patterns 1–8 (their LEDs light when a pattern has chords; the playing one
+   blinks); the other keys play as usual. `HOME` = PLAY page.
+3. **VOICE (`VC:`):** Standard FM-1 synth editor for Synth Voices 1–7 (`DX7`, `303`, `PSG`,
    `Pluck`). Keys play the selected synth voice directly (raw, bypassing Midi-Ranger). Turn `ALGO`
    or press `HOME`, `EDIT`, `SCL`, `ENV`, `LFO`, `FX` for DX7 operator tuning/mode/rates/levels/
    scale/curve, pitch envelope, ADSR overlay, LFO, tone parameters, and sends/pan/cutoff. Hold
    `EDIT` + black keys on DX7 to select/hold-mute operators 1–6 or toggle Mono/Poly; `ARP` tap
    toggles per-voice arp.
-3. **DRUM (`DR:`):** Dedicated Track 8 (Ch 10) 11-voice `808` drum machine (`BD, SD, LT, MT, HT,
+4. **DRUM (`DR:`):** Dedicated Track 8 (Ch 10) 11-voice `808` drum machine (`BD, SD, LT, MT, HT,
    RS, CP, CB, CY, OH, CH` + `KIT` tone) and 64-step sequencer. `SEQ` toggles between **16-white-key
    step toggling** (`STEPS`, key LEDs show active steps + playhead) and **live pad playing**
    (`PADS`). `HOME` = Seq view (`ALGO` pages: Level/Tune/Length/Tempo, StepVel/Prob/Swing/Click,
-   Kit/Conduct), `EDIT`/`ENV` = Sound view (all per-drum parameters), `FX` = per-drum & kit sends,
+   Kit), `EDIT`/`ENV` = Sound view (all per-drum parameters), `FX` = per-drum & kit sends,
    `REC` = live/step drum recording, `EDIT + REC` = clear selected drum lane (press again to clear
    all drums).
-4. **MIX (`MIX`):** 18-voice mixer across 3 banks (`PRESETS` jumps banks, `SELECT` scrolls 1–18):
+5. **MIX (`MIX`):** 18-voice mixer across 3 banks (`PRESETS` jumps banks, `SELECT` scrolls 1–18):
    **Synth Voices 1–7**, **Drums 1–8**, and **Drums 9–11**. Lower 8 white keys toggle **Mute**,
    upper 8 white keys toggle **Solo** (on Synth 1–7 bank, white keys 8/16 mute/solo the whole drum
    kit), and `HOME` clears/restores all mutes & solos. `K1 Gain`, `K2 Pan` (stereo CC 10 on synths,
@@ -126,17 +137,35 @@ drum machine.
    filter cutoff on 303/PSG/Pluck/BD/SD), `K4 RevSend/DlySend` (`ALGO` flips Rev/Dly). Press `FX`
    for **Master FX** (`RevTime`, `DlyTime`, `Feedbk`, `Return`, `DlySync`, channel sends, `Tempo`).
 
-**Where the parts play (Dest page).** midi-ranger has 16 parts; by default Parts 1–7 play internal
-Synth Voices 1–7 (Ch 1–7) and Parts 8–16 are free for external USB/BLE synths. In **MIDI-RANGER**,
+**Where the parts play (Dest page).** midi-ranger has 16 parts; by default Parts 1–6 play internal
+Synth Voices 1–6 (Ch 1–6), Voice 7 is the Solo voice, and Parts 7–16 are free for external USB/BLE
+synths (or Voice 7, if you'd rather conduct it). In **MIDI-RANGER**,
 press `FX` (or turn `ALGO` to `DEST`), pick a part 1–16 with `SELECT`, and set `K1 Port`
 (*Internal* Ch 1–7, *USB* Ch 1–16, *BLE* Ch 1–16), `K2 Chan`, `K3 Plays` (`ON`/`OFF`), and `K4
 Octave` (`−3..+3`). A part can route to multiple internal and external destinations simultaneously.
 
+**Songs.** A pattern is up to 24 chords (with rests) over 1–16 bars. To record one: pick it
+with `SELECT` in SONG, press **REC** (the REC LED blinks: cued), and play chords. Stopped, the
+take starts with your first chord; with PLAY running, at the next bar. It ends after `Rec Bars`
+(or press REC again) and starts looping. While a pattern or the chain plays, the song conducts
+Parts 1–6 and **your keys play the Solo voice** (Voice 7, Ch 7: change it with `K4 Solo Ch`) as
+they are; stop the song (`K1 Mode` Off, or PLAY) and the keys conduct again. In Pattern mode a
+launched pattern waits for the end of the playing one. **P-locks:** arm them on LOCKS (`PLK` shows
+in the top bar), then turn any MIDI-RANGER knob: the change is stored on the pattern (up to 16) and
+applies only while it plays; your saved settings don't change. Songs are made on the FM-1 itself
+(flash space): it ignores the patterns and chain in a plug-in export.
+
+**Auto-save & project slots.** Your live jam (all synth voices, the song, 808 drum kit & pattern, tempo,
+FX, mixer pan/cutoff/mute/solo, and every Midi-Ranger part & chord-mode setting) is **auto-saved to
+flash** ~1.5 s after edits when quiet (~5 s while playing) using power-loss-safe A/B sectors, so
+turning the FM-1 off and back on restores right where you left off. Press **SAVE** to store or
+recall named snapshots in slots `1–16` (each slot saves both the FM-1 project and its Midi-Ranger
+state and song), or load slot **`F`** (`MIDI RANGER`) to reset back to factory defaults (no song).
+
 **Changing the parts from a computer.** Set them up in the midi-ranger VST3 plug-in and
 click **Export for board…**. Send the `.syx` to the FM-1 over USB with any SysEx tool (for
-example SysEx Librarian on macOS). For now, settings changed on the FM-1 or sent to it are **lost
-at power-off**, and very large setups (over 1024 bytes of SysEx) aren't accepted yet. Both are
-planned.
+example SysEx Librarian on macOS). Only the settings are used (songs stay on the FM-1). Settings received over SysEx are also picked up by live
+auto-save.
 
 ## Going back to stock
 

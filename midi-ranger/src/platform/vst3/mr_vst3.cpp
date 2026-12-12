@@ -55,7 +55,7 @@ extern "C" {
 #include "settings.h"
 }
 
-#define MR_VERSION_STR "0.2.0"
+#define MR_VERSION_STR "1.0.1"
 
 namespace Steinberg::Vst::MidiRanger {
 
@@ -138,7 +138,9 @@ private:
 // 10: Transpose gained "Chord" (a list: older values may land elsewhere).
 // 11: Rate (outs and ensemble) gained 1/2 ... 16 bars, at the front: rate values move.
 // 12: 16 parts, destinations (plan/04).
-constexpr int32 kStateVersion = 14; // 14: 16-slot global Scenes bank (A/B crossfader)
+// 14: 16-slot global Scenes bank (A/B crossfader).
+// 15: Song Patterns, Pattern Chaining, Live Record & Live P-Locks (plan/05).
+constexpr int32 kStateVersion = 15;
 constexpr int kParts = PARAM_PARTS; // 16 parts (plan/04)
 // MIDI controllers in (step 7): VST3 delivers CCs, pitch bend, channel pressure and program
 // change as parameter changes. IMidiMapping maps each (channel, controller) to a hidden
@@ -302,6 +304,100 @@ private:
     bool dragging = false;
 };
 
+// Compact Song strip in the Editor (plan/05): mode Off / Pattern / Chain, P1..P16 (select, or
+// queue while a pattern plays), status, live REC, P-LOCK arm, and "Song..." (SongOverlayView).
+class SongBarView : public VSTGUI::CView
+{
+public:
+    SongBarView(const VSTGUI::CRect& r, Plugin* p) : CView(r), plug(p) {}
+    void draw(VSTGUI::CDrawContext* ctx) override;
+    uint64_t signature() const;
+    void poll()
+    {
+        uint64_t sig = signature();
+        if (sig == shown) return;
+        shown = sig;
+        invalid();
+    }
+    void onMouseDownEvent(VSTGUI::MouseDownEvent& event) override;
+    void onMouseWheelEvent(VSTGUI::MouseWheelEvent& event) override;
+    bool attached(VSTGUI::CView* parent) override
+    {
+        timer = VSTGUI::makeOwned<VSTGUI::CVSTGUITimer>([this](VSTGUI::CVSTGUITimer*) { poll(); }, 50);
+        return CView::attached(parent);
+    }
+    bool removed(VSTGUI::CView* parent) override
+    {
+        if (timer) timer->stop();
+        timer = nullptr;
+        return CView::removed(parent);
+    }
+
+private:
+    struct Layout {
+        VSTGUI::CRect title;
+        VSTGUI::CRect mode[MR_SONG_NUM_MODES];
+        VSTGUI::CRect pat[MR_SONG_MAX_PATTERNS];
+        VSTGUI::CRect status;
+        VSTGUI::CRect rec;
+        VSTGUI::CRect plock;
+        VSTGUI::CRect editBtn;
+    };
+    Layout layout() const;
+    Plugin* plug;
+    VSTGUI::SharedPointer<VSTGUI::CVSTGUITimer> timer;
+    uint64_t shown = 0;
+};
+
+// The Song editor, in-frame over the Editor or the Panel while open (lean v1): pattern bank +
+// timeline + chord editor, the chain, and the selected pattern's P-locks. Edits go to the
+// Plugin's UI copy of the bank (Plugin::editSong), which the audio thread picks up.
+class SongOverlayView : public VSTGUI::CView
+{
+public:
+    SongOverlayView(const VSTGUI::CRect& r, Plugin* p) : CView(r), plug(p) { setWantsFocus(true); }
+    void draw(VSTGUI::CDrawContext* ctx) override;
+    void onMouseDownEvent(VSTGUI::MouseDownEvent& event) override;
+    void onMouseMoveEvent(VSTGUI::MouseMoveEvent& event) override { if (isVisible()) event.consumed = true; }
+    void onMouseUpEvent(VSTGUI::MouseUpEvent& event) override { if (isVisible()) event.consumed = true; }
+    void onMouseWheelEvent(VSTGUI::MouseWheelEvent& event) override;
+    void onKeyboardEvent(VSTGUI::KeyboardEvent& event) override;
+    bool attached(VSTGUI::CView* parent) override;
+    bool removed(VSTGUI::CView* parent) override;
+
+    // Clickable things, found by hit testing the layout (one enum: one switch for click + wheel).
+    enum Hit {
+        kNone,
+        kClose, kMode0, kMode1, kMode2, kRec, kRecBars, kRecQuant, kSoloPort, kSoloCh,
+        kPat0, kPatLast = kPat0 + MR_SONG_MAX_PATTERNS - 1, kPatLen, kPatClear,
+        kTimeline, kEvAdd, kEvRoot, kEvQual, kEvStart, kEvLen, kEvDel,
+        kChainLoop, kChainAdd, kChainDel, kChainClear, kChainPat, kChainRep,
+        kCell0, kCellLast = kCell0 + MR_SONG_CHAIN_MAX - 1,
+        kLockArm, kLockClear, kLockDel0, kLockDelLast = kLockDel0 + MR_SONG_PAT_LOCKS - 1,
+    };
+
+private:
+    struct Layout {
+        VSTGUI::CRect card, header, title, mode[MR_SONG_NUM_MODES], rec, recBars, recQuant, soloLbl, soloPort,
+            soloCh, close;
+        VSTGUI::CRect patLbl, pat[MR_SONG_MAX_PATTERNS], patLen, patClear;
+        VSTGUI::CRect timeline;
+        VSTGUI::CRect evLbl, evAdd, evRoot, evQual, evStart, evLen, evDel;
+        VSTGUI::CRect chainBox, chainTitle, chainLoop, chainAdd, chainDel, chainClear, chainPat, chainRep, chainInfo;
+        VSTGUI::CRect cell[MR_SONG_CHAIN_MAX];
+        VSTGUI::CRect lockBox, lockTitle, lockArm, lockClear;
+        VSTGUI::CRect lockRow[MR_SONG_PAT_LOCKS], lockDel[MR_SONG_PAT_LOCKS];
+    };
+    Layout layout() const;
+    Hit hitAt(VSTGUI::CPoint p) const;
+    void act(Hit h, int step, VSTGUI::CPoint p, bool doubleClick); // step 0 = click, +-1 = wheel
+    void poll();
+    uint64_t signature() const;
+    Plugin* plug;
+    VSTGUI::SharedPointer<VSTGUI::CVSTGUITimer> timer;
+    uint64_t shown = 0, shownHead = 0;
+};
+
 // The color theme switch: "Amber | Ice". A user preference for every instance, not a
 // parameter (mr_theme.h).
 class ThemeSwitchView : public VSTGUI::CView
@@ -408,8 +504,8 @@ public:
 private:
     VSTGUI::CRect logoRect() const;
     // The top-level performance buttons under the logo: SOLO, MUTE (the selected part's) and
-    // HOLD (global latch) on row 0, over UNSOLO ALL, UNMUTE ALL on row 1.
-    enum { kMixSolo, kMixMute, kMixHold, kMixUnsolo, kMixUnmute, kMixButtons };
+    // HOLD (global latch) on row 0, over UNSOLO ALL, UNMUTE ALL, SONG on row 1.
+    enum { kMixSolo, kMixMute, kMixHold, kMixUnsolo, kMixUnmute, kMixSong, kMixButtons };
     VSTGUI::CRect mixRect(int b) const;
     void mixPress(int b);
     VSTGUI::CRect screenRect() const;
@@ -681,6 +777,11 @@ public:
         mr_scene_plugin_init(&sp, audioSlots.data(), 44100);
         uiSlots = audioSlots;
         mirrorSlots = audioSlots;
+        mr_song_bank_defaults(&uiSongBank);
+        pendingSongBank = uiSongBank;
+        mirrorSongBank = uiSongBank;
+        audioSongRev = sp.song.rev;
+        mr_song_init(&uiScratch, nullptr);
         destCount = 0;
         const app_dest_t* d = mr_plugin_dests(mr_scene_plugin_active(&sp), &destCount); // the defaults
         std::copy(d, d + destCount, dests.begin());
@@ -779,6 +880,10 @@ public:
             th::setTheme(std::strcmp(to, "ice") == 0 ? th::kIce : th::kAmber, false);
         if (const char* page = std::getenv("MR_VST3_PANEL_PAGE")) panelPage = std::atoi(page);
         if (std::getenv("MR_VST3_OPEN_PANEL")) showView("panel");
+        if (std::getenv("MR_VST3_OPEN_SONG")) {
+            seedDemoSongIfEmpty();
+            setSongOverlayOpen(true);
+        }
         if (const char* path = std::getenv("MR_VST3_EXPORT_PATH")) {
             std::vector<uint8_t> dump = boardDump();
             if (FILE* f = std::fopen(path, "wb")) {
@@ -813,9 +918,14 @@ public:
             uint8_t inst = 0;
             if (const param_desc_t* d = param_find((uint16_t)tag, &inst)) {
                 if (d->apply != PARAM_APPLY_PLATFORM && d->count > 1) {
-                    uint8_t slot = activeUiSlot();
-                    param_set(d, &uiSlots[slot].cfg, inst, (uint8_t)std::lround(value * (d->count - 1)));
-                    uiSlots[slot].used = 1;
+                    uint8_t valIdx = (uint8_t)std::lround(value * (d->count - 1));
+                    // P-LOCK armed: the processor records the lock (mr_song_plock_intercept, the
+                    // one writer: automation may reach only the processor); the rig stays.
+                    if (!(songPlockArmedNow.load(std::memory_order_relaxed) && mr_song_is_lockable((uint16_t)tag))) {
+                        uint8_t slot = activeUiSlot();
+                        param_set(d, &uiSlots[slot].cfg, inst, valIdx);
+                        uiSlots[slot].used = 1;
+                    }
                 }
             }
         }
@@ -932,6 +1042,8 @@ public:
             return new TintView(VSTGUI::CRect(origin, size), std::clamp(std::atoi(name + 4), 0, th::kSections - 1));
         if (std::strcmp(name, "Logo") == 0) return new LogoView(VSTGUI::CRect(origin, size));
         if (std::strcmp(name, "SceneBar") == 0) return new SceneBarView(VSTGUI::CRect(origin, size), this);
+        if (std::strcmp(name, "SongBar") == 0) return new SongBarView(VSTGUI::CRect(origin, size), this);
+        if (std::strcmp(name, "SongOverlay") == 0) return new SongOverlayView(VSTGUI::CRect(origin, size), this);
         if (std::strcmp(name, "ThemeSwitch") == 0) return new ThemeSwitchView(VSTGUI::CRect(origin, size), this);
         if (std::strcmp(name, "PanelButton") == 0)
             return new VSTGUI::CTextButton(VSTGUI::CRect(origin, size), &toPanel, -1, "Panel");
@@ -963,6 +1075,10 @@ public:
         std::vector<uint8_t> dump(SETTINGS_DUMP_MAX);
         dump.resize(settings_dump_sysex(&cfg, pats.data(), (app_mask_t)((1u << kParts) - 1u), dump.data(),
                                         dump.size()));
+        const_cast<Plugin*>(this)->pullSongMirror();
+        std::vector<uint8_t> songSyx(MR_SONG_SYSEX_DUMP_MAX);
+        size_t sn = mr_song_to_sysex(&uiSongBank, songSyx.data(), songSyx.size());
+        if (sn > 0) dump.insert(dump.end(), songSyx.begin(), songSyx.begin() + (std::ptrdiff_t)sn);
         return dump;
     }
 
@@ -1097,6 +1213,208 @@ public:
         return chord_rate_ticks[r >= 0 && r < CHORD_NUM_RATES ? r : CHORD_RATE_DEFAULT];
     }
     bool playsSequence(int out) const { return paramIndex(param_by_key("part.rhythm"), out) == CHORD_RHYTHM_SEQ; }
+
+    // ---- Song Engine UI bridge (UI thread, plan/05) ----------------------
+    void pullSongMirror()
+    {
+        if (!mirrorSongBankDirty.load(std::memory_order_acquire)) return;
+        while (songLock.test_and_set(std::memory_order_acquire)) {}
+        if (mirrorSongBankDirty.exchange(false, std::memory_order_acq_rel)) {
+            uiSongBank = mirrorSongBank;
+            uiSongRev++;
+        }
+        songLock.clear(std::memory_order_release);
+    }
+
+    mr_song_bank_t& songBank()
+    {
+        pullSongMirror();
+        return uiSongBank;
+    }
+    const mr_song_bank_t& songBank() const
+    {
+        const_cast<Plugin*>(this)->pullSongMirror();
+        return uiSongBank;
+    }
+
+    void commitSongBank()
+    {
+        while (songLock.test_and_set(std::memory_order_acquire)) {}
+        pendingSongBank = uiSongBank;
+        pendingSongBankDirty.store(true, std::memory_order_release);
+        // A mirror the processor published before this edit is older than it: drop it, or
+        // pulling it later would undo the edit. (The processor publishes again after.)
+        mirrorSongBankDirty.store(false, std::memory_order_release);
+        songLock.clear(std::memory_order_release);
+        uiSongRev++;
+        setDirty(true);
+    }
+    // Edit the UI copy of the bank with the core's builder API, then hand it to the processor
+    // (mr_song_update_bank there: playback carries on).
+    template <typename F> void editSong(F&& f)
+    {
+        pullSongMirror();
+        uiScratch.bank = uiSongBank;
+        f(&uiScratch);
+        uiSongBank = uiScratch.bank;
+        commitSongBank();
+    }
+    void songCmd(uint8_t op, uint8_t a0, uint8_t a1 = 0) { queueSongCmd(op, a0, a1); }
+
+    void setSongMode(mr_song_mode_t mode)
+    {
+        uint8_t m = (uint8_t)(mode < MR_SONG_NUM_MODES ? mode : MR_SONG_OFF);
+        songModeNow.store(m, std::memory_order_relaxed);
+        queueSongCmd(kSongCmdMode, m, 0);
+        setDirty(true);
+    }
+    void selectSongPat(uint8_t pat, bool immediate = false)
+    {
+        if (pat >= MR_SONG_MAX_PATTERNS) return;
+        if (pat != uiSongEditPat) uiSongSelEv = -1;
+        uiSongEditPat = pat;
+        if (immediate || songModeNow.load(std::memory_order_relaxed) != MR_SONG_PATTERN) {
+            songActivePatNow.store(pat, std::memory_order_relaxed);
+            songQueuedPatNow.store(MR_SONG_NO_PAT, std::memory_order_relaxed);
+        } else {
+            songQueuedPatNow.store(pat, std::memory_order_relaxed);
+        }
+        queueSongCmd(kSongCmdSelect, pat, immediate ? 1u : 0u);
+    }
+    void toggleSongRec(uint8_t pat)
+    {
+        if (pat >= MR_SONG_MAX_PATTERNS) return;
+        uint8_t st = songRecStateNow.load(std::memory_order_relaxed);
+        if (st == MR_SONG_REC_IDLE) {
+            uiSongEditPat = pat;
+            songRecStateNow.store(MR_SONG_REC_CUED, std::memory_order_relaxed);
+            songRecPatNow.store(pat, std::memory_order_relaxed);
+            queueSongCmd(kSongCmdRecStart, pat, 0);
+        } else {
+            songRecStateNow.store(MR_SONG_REC_IDLE, std::memory_order_relaxed);
+            queueSongCmd(kSongCmdRecStop, 1u, 0);
+        }
+    }
+    void setSongPlockArm(bool on, uint8_t pat)
+    {
+        if (pat >= MR_SONG_MAX_PATTERNS) pat = 0;
+        bool was = songPlockArmedNow.load(std::memory_order_relaxed);
+        songPlockArmedNow.store(on, std::memory_order_relaxed);
+        songPlockPatNow.store(pat, std::memory_order_relaxed);
+        queueSongCmd(kSongCmdPlockArm, on ? 1u : 0u, pat);
+        if (was && !on) {
+            /* Snap Editor & Panel controls cleanly back to the untouched Base Rig. */
+            pullMirrorSlots();
+            loadSlotIntoUi(activeUiSlot());
+        }
+        uiSongRev++;
+    }
+    void uiSnapshotRoot(uint8_t root, uint8_t vel, chord_harmony_t* out) const
+    {
+        uint8_t slot = activeUiSlot();
+        chord_shape_t mem = unpackMemory(currentMemory.load());
+        chord_snapshot_root(&uiSlots[slot].cfg.chord, &mem, root, vel, out);
+    }
+
+    uint8_t songMode() const { return songModeNow.load(std::memory_order_relaxed); }
+    uint8_t songActivePat() const { return songActivePatNow.load(std::memory_order_relaxed); }
+    uint8_t songQueuedPat() const { return songQueuedPatNow.load(std::memory_order_relaxed); }
+    uint8_t songChainPos() const { return songChainPosNow.load(std::memory_order_relaxed); }
+    uint8_t songChainRep() const { return songChainRepNow.load(std::memory_order_relaxed); }
+    uint16_t songPlayPos() const { return songPlayPosNow.load(std::memory_order_relaxed); }
+    uint8_t songRecState() const { return songRecStateNow.load(std::memory_order_relaxed); }
+    uint8_t songRecPat() const { return songRecPatNow.load(std::memory_order_relaxed); }
+    bool songSoloActive() const { return songSoloActiveNow.load(std::memory_order_relaxed); }
+    bool songPlaying() const { return songPlayingNow.load(std::memory_order_relaxed); }
+    bool songPlockArmed() const { return songPlockArmedNow.load(std::memory_order_relaxed); }
+    uint8_t songPlockPat() const { return songPlockPatNow.load(std::memory_order_relaxed); }
+    uint32_t songRev() const { return uiSongRev + songRevNow.load(std::memory_order_relaxed); }
+
+    // What the song views show, except the playhead (`withPos`: the playhead too, to 1/16).
+    uint64_t songSummaryHash(bool withPos) const
+    {
+        uint32_t v[] = {songMode(), songActivePat(), songQueuedPat(), songChainPos(), songChainRep(),
+                        withPos ? songPlayPos() / 12u : 0u, songRecState(), songRecPat(), (uint32_t)songSoloActive(),
+                        (uint32_t)songPlaying(), (uint32_t)songPlockArmed(), songPlockPat(), songRev(),
+                        (uint32_t)songOverlayOpen, uiSongEditPat, (uint32_t)uiSongSelEv, (uint32_t)uiSongSelChain};
+        return th::hashOf(v);
+    }
+
+    bool isSongOverlayOpen() const { return songOverlayOpen; }
+    void setSongOverlayOpen(bool open)
+    {
+        songOverlayOpen = open;
+        if (songOverlay) {
+            songOverlay->setVisible(open);
+            songOverlay->invalid();
+            if (open && openEditor && openEditor->getFrame()) {
+                openEditor->getFrame()->setFocusView(songOverlay);
+            }
+        }
+        uiSongRev++;
+    }
+    void registerSongOverlay(SongOverlayView* v)
+    {
+        songOverlay = v;
+        if (songOverlay) {
+            songOverlay->setVisible(songOverlayOpen);
+        }
+    }
+    // (exchangeView may attach the new template's overlay before removing the old one)
+    void unregisterSongOverlay(SongOverlayView* v)
+    {
+        if (songOverlay == v) songOverlay = nullptr;
+    }
+
+    // UI-side editing state for SongOverlayView (survives view swaps & theme changes).
+    uint8_t uiSongEditPat = 0;
+    int uiSongSelEv = -1;
+    int uiSongSelChain = -1;
+
+    void seedDemoSongIfEmpty()
+    {
+        pullSongMirror();
+        if (uiSongBank.pats[0].event_count > 0) return;
+        editSong([](mr_song_t* t) {
+            auto addChord = [&](uint8_t pat, uint8_t root, uint8_t qual, uint16_t start, uint16_t len) {
+                mr_song_event_t ev {};
+                ev.start = start;
+                ev.len = len;
+                ev.root = root;
+                ev.vel = 100;
+                mr_song_event_set_quality(&ev, qual);
+                mr_song_pat_add_event(t, pat, &ev);
+            };
+            // P1: I - vi - IV - V7 (4 bars)
+            addChord(0, 48, 0, 0, 192);   // C
+            addChord(0, 57, 1, 192, 192); // Am
+            addChord(0, 53, 7, 384, 192); // Fmaj7
+            addChord(0, 55, 6, 576, 192); // G7
+            // P2: chorus (4 bars)
+            addChord(1, 53, 0, 0, 192);   // F
+            addChord(1, 55, 0, 192, 192); // G
+            addChord(1, 52, 8, 384, 192); // Em7
+            addChord(1, 57, 8, 576, 192); // Am7
+            // P3: bridge (2 bars)
+            mr_song_pat_set_length(t, 2, 2u * MR_SONG_BAR_TICKS);
+            addChord(2, 50, 8, 0, 192);    // Dm7
+            addChord(2, 55, 14, 192, 192); // G7sus4
+            // P-locks on P1: Part 1 rate 1/8, Part 2 one octave up
+            if (const param_desc_t* d = param_by_key("part.rate")) mr_song_lock_set(t, 0, d->id, CHORD_RATE_1_8);
+            if (const param_desc_t* d = param_by_key("part.octave")) {
+                uint16_t id = (uint16_t)(d->id + 1);
+                mr_song_lock_set(t, 0, id, (uint8_t)std::min<int>(param_default(d, 1) + 1, d->count - 1));
+            }
+            // Chain: P1 x2 -> P2 x2 -> P3 x1 -> P2 x2
+            mr_song_chain_add(t, 0, 2);
+            mr_song_chain_add(t, 1, 2);
+            mr_song_chain_add(t, 2, 1);
+            mr_song_chain_add(t, 1, 2);
+        });
+        uiSongEditPat = 0;
+        uiSongSelEv = 0;
+        uiSongSelChain = 0;
+    }
 
     tresult PLUGIN_API setupProcessing(ProcessSetup& setup) SMTG_OVERRIDE
     {
@@ -1297,6 +1615,51 @@ public:
         // (supports v1..v13 projects and tests that patch the top-level state section).
         captureUiIntoSlot(activeUiSlot());
         pushAllPendingSlots();
+
+        // v15: Song Patterns, Chain & Live P-Locks (EOF-safe for truncated v13/v14 test states).
+        mr_song_bank_defaults(&uiSongBank);
+        uint8_t loadedSongMode = MR_SONG_OFF, loadedSongPat = 0;
+        if (version >= 15) {
+            int32 nSongPats = 0;
+            if (s.readInt32(nSongPats) && nSongPats >= 0 && nSongPats <= 64) {
+                for (int32 p = 0; p < nSongPats; p++) {
+                    int32 plen = 0;
+                    if (!s.readInt32(plen) || plen < 0 || plen > (int32)MR_SONG_PAT_BLOB_MAX) break;
+                    std::vector<uint8_t> pbuf((size_t)plen);
+                    if (plen > 0 && s.readRaw(pbuf.data(), plen) != plen) break;
+                    if (p < (int32)MR_SONG_MAX_PATTERNS && plen > 0) {
+                        mr_song_read_pat(&uiSongBank.pats[p], pbuf.data(), (size_t)plen);
+                    }
+                }
+                int32 clen = 0;
+                if (s.readInt32(clen) && clen >= 0 && clen <= (int32)MR_SONG_CHAIN_BLOB_MAX) {
+                    std::vector<uint8_t> cbuf((size_t)clen);
+                    if (clen > 0 && s.readRaw(cbuf.data(), clen) == clen) {
+                        mr_song_read_chain(&uiSongBank, cbuf.data(), (size_t)clen);
+                    }
+                }
+                int8 sm = 0, sp0 = 0;
+                if (s.readInt8(sm) && s.readInt8(sp0)) {
+                    if (sm >= 0 && sm < (int8)MR_SONG_NUM_MODES) loadedSongMode = (uint8_t)sm;
+                    if (sp0 >= 0 && sp0 < (int8)MR_SONG_MAX_PATTERNS) loadedSongPat = (uint8_t)sp0;
+                }
+            }
+        }
+        while (songLock.test_and_set(std::memory_order_acquire)) {}
+        pendingSongBank = uiSongBank;
+        pendingSongHard.store(true, std::memory_order_release);
+        pendingSongBankDirty.store(true, std::memory_order_release);
+        mirrorSongBankDirty.store(false, std::memory_order_release);
+        songLock.clear(std::memory_order_release);
+        songModeNow.store(loadedSongMode, std::memory_order_relaxed);
+        songActivePatNow.store(loadedSongPat, std::memory_order_relaxed);
+        songQueuedPatNow.store(MR_SONG_NO_PAT, std::memory_order_relaxed);
+        songPlockArmedNow.store(false, std::memory_order_relaxed);
+        queueSongCmd(kSongCmdPlockArm, 0, 0);
+        queueSongCmd(kSongCmdSelect, loadedSongPat, 1u);
+        queueSongCmd(kSongCmdMode, loadedSongMode, 0);
+        uiSongRev++;
+
         inSetState = false;
         retarget();
         stateDirty.store(true);
@@ -1306,6 +1669,7 @@ public:
     tresult PLUGIN_API getState(IBStream* state) SMTG_OVERRIDE
     {
         pullMirrorSlots();
+        pullSongMirror();
         // Read active scene slot from processor atomics (host automation may have moved them
         // without calling setParamNormalized on the UI thread).
         uint8_t sA = (uint8_t)std::clamp((int)std::lround(current[kSceneA].load() * (MR_SCENE_COUNT - 1)), 0,
@@ -1359,6 +1723,20 @@ public:
                 s.writeInt32(0);
             }
         }
+        // v15: Song Patterns, Chain & Live P-Locks (plan/05)
+        s.writeInt32((int32)MR_SONG_MAX_PATTERNS);
+        std::array<uint8_t, MR_SONG_PAT_BLOB_MAX> pbuf {};
+        for (uint8_t p = 0; p < MR_SONG_MAX_PATTERNS; p++) {
+            size_t pn = mr_song_write_pat(&uiSongBank.pats[p], pbuf.data(), pbuf.size());
+            s.writeInt32((int32)pn);
+            if (pn > 0) s.writeRaw(pbuf.data(), (int32)pn);
+        }
+        std::array<uint8_t, MR_SONG_CHAIN_BLOB_MAX> cbuf {};
+        size_t cn = mr_song_write_chain(&uiSongBank, cbuf.data(), cbuf.size());
+        s.writeInt32((int32)cn);
+        if (cn > 0) s.writeRaw(cbuf.data(), (int32)cn);
+        s.writeInt8((int8)songModeNow.load(std::memory_order_relaxed));
+        s.writeInt8((int8)songActivePatNow.load(std::memory_order_relaxed));
         return kResultOk;
     }
 
@@ -1542,6 +1920,37 @@ private:
         }
         editTail.store(t, std::memory_order_release);
         if (touched) audioMirrorMask |= (uint16_t)(1u << mr_scene_plugin_active_slot(&sp));
+
+        // Song bank edits & commands from UI -> audio thread.
+        if (pendingSongBankDirty.load(std::memory_order_acquire) && !songLock.test_and_set(std::memory_order_acquire)) {
+            if (pendingSongHard.exchange(false, std::memory_order_acq_rel)) {
+                mr_song_load_bank(&sp.song, &pendingSongBank); // a project load: stop
+            } else {
+                mr_song_update_bank(&sp.song, &pendingSongBank); // an edit: play on
+            }
+            pendingSongBankDirty.store(false, std::memory_order_release);
+            audioSongRev = sp.song.rev;
+            songLock.clear(std::memory_order_release);
+        }
+        uint32_t ct = songCmdTail.load(std::memory_order_relaxed);
+        uint32_t ch = songCmdHead.load(std::memory_order_acquire);
+        for (; ct != ch; ct++) {
+            uint32_t cmd = songCmds[ct % songCmds.size()];
+            uint8_t op = (uint8_t)(cmd >> 16), a0 = (uint8_t)(cmd >> 8), a1 = (uint8_t)cmd;
+            switch (op) {
+            case kSongCmdMode: mr_song_set_mode(&sp.song, (mr_song_mode_t)a0); break;
+            case kSongCmdSelect:
+                if (a1) mr_song_select_pat_now(&sp.song, a0);
+                else mr_song_select_pat(&sp.song, a0);
+                break;
+            case kSongCmdRecStart: mr_scene_plugin_song_rec_start(&sp, a0); break;
+            case kSongCmdRecStop: mr_scene_plugin_song_rec_stop(&sp, a0 != 0); break;
+            case kSongCmdPlockArm: mr_song_plock_arm(&sp.song, a0 != 0, a1); break;
+            case kSongCmdStop: mr_song_stop(&sp.song); break;
+            default: break;
+            }
+        }
+        songCmdTail.store(ct, std::memory_order_release);
     }
 
     // Audio thread, block end: a changed pattern goes to the snapshot (if the UI isn't
@@ -1567,6 +1976,28 @@ private:
         int armed = -1;
         recStateNow.store((int)mr_plugin_rec_state(act, &armed));
         recArmed.store(armed);
+
+        // Publish Song Engine state & mirror bank back on audio-side changes (Live Rec / P-Lock).
+        songModeNow.store(sp.song.mode, std::memory_order_relaxed);
+        songActivePatNow.store(sp.song.active_pat, std::memory_order_relaxed);
+        songQueuedPatNow.store(sp.song.queued_pat, std::memory_order_relaxed);
+        songChainPosNow.store(sp.song.chain_pos, std::memory_order_relaxed);
+        songChainRepNow.store(sp.song.chain_rep, std::memory_order_relaxed);
+        songPlayPosNow.store(sp.song.play_pos, std::memory_order_relaxed);
+        songRecStateNow.store(sp.song.rec_state, std::memory_order_relaxed);
+        songRecPatNow.store(sp.song.rec_pat, std::memory_order_relaxed);
+        songSoloActiveNow.store(mr_song_is_solo_active(&sp.song), std::memory_order_relaxed);
+        songPlayingNow.store(sp.song.playing_active, std::memory_order_relaxed);
+        songPlockArmedNow.store(sp.song.plock_armed, std::memory_order_relaxed);
+        songPlockPatNow.store(sp.song.plock_pat, std::memory_order_relaxed);
+        songRevNow.store(sp.song.rev, std::memory_order_relaxed);
+        if (sp.song.rev != audioSongRev && !pendingSongBankDirty.load(std::memory_order_acquire) &&
+            !songLock.test_and_set(std::memory_order_acquire)) {
+            mirrorSongBank = sp.song.bank;
+            mirrorSongBankDirty.store(true, std::memory_order_release);
+            audioSongRev = sp.song.rev;
+            songLock.clear(std::memory_order_release);
+        }
     }
 
     const ParamID kEditPart = param_by_key("edit.part")->id;
@@ -1599,6 +2030,38 @@ private:
     std::atomic<uint32_t> editHead {0}, editTail {0};
     std::array<std::atomic<int>, kParts> playheads {};
     std::atomic<int> recStateNow {0}, recArmed {-1};
+
+    // Song Engine bridge (plan/05)
+    enum { kSongCmdMode = 1, kSongCmdSelect = 2, kSongCmdRecStart = 3, kSongCmdRecStop = 4, kSongCmdPlockArm = 5, kSongCmdStop = 6 };
+    mr_song_bank_t uiSongBank {}, pendingSongBank {}, mirrorSongBank {};
+    std::atomic_flag songLock = ATOMIC_FLAG_INIT;
+    std::atomic<bool> pendingSongBankDirty {false}, mirrorSongBankDirty {false}, pendingSongHard {false};
+    mr_song_t uiScratch {}; // editSong's builder (no host: its calls only edit the bank)
+    uint32_t audioSongRev = 0, uiSongRev = 1;
+    std::array<uint32_t, 64> songCmds {};
+    std::atomic<uint32_t> songCmdHead {0}, songCmdTail {0};
+    void queueSongCmd(uint8_t op, uint8_t a0, uint8_t a1)
+    {
+        uint32_t h = songCmdHead.load(std::memory_order_relaxed);
+        if (h - songCmdTail.load(std::memory_order_acquire) >= songCmds.size()) return;
+        songCmds[h % songCmds.size()] = ((uint32_t)op << 16) | ((uint32_t)a0 << 8) | a1;
+        songCmdHead.store(h + 1, std::memory_order_release);
+    }
+    std::atomic<uint8_t> songModeNow {MR_SONG_OFF};
+    std::atomic<uint8_t> songActivePatNow {0};
+    std::atomic<uint8_t> songQueuedPatNow {MR_SONG_NO_PAT};
+    std::atomic<uint8_t> songChainPosNow {0};
+    std::atomic<uint8_t> songChainRepNow {0};
+    std::atomic<uint16_t> songPlayPosNow {0};
+    std::atomic<uint8_t> songRecStateNow {MR_SONG_REC_IDLE};
+    std::atomic<uint8_t> songRecPatNow {0};
+    std::atomic<bool> songSoloActiveNow {false};
+    std::atomic<bool> songPlayingNow {false};
+    std::atomic<bool> songPlockArmedNow {false};
+    std::atomic<uint8_t> songPlockPatNow {0};
+    std::atomic<uint32_t> songRevNow {0};
+    bool songOverlayOpen = false;
+    SongOverlayView* songOverlay = nullptr;
 
     mr_scene_plugin_t sp;
     std::array<mr_scene_t, MR_SCENE_COUNT> audioSlots {};
@@ -1672,7 +2135,8 @@ private:
 
     void applyParam(ParamID id, ParamValue v)
     {
-        if (id < (ParamID)kNumParams) current[id].store(v);
+        bool plockIntercept = sp.song.plock_armed && mr_song_is_lockable((uint16_t)id);
+        if (id < (ParamID)kNumParams && !plockIntercept) current[id].store(v);
         if (id == kBypass) {
             bool b = v >= 0.5;
             if (b && !bypassed) mr_scene_plugin_panic(&sp);  // release our notes...
@@ -1698,7 +2162,7 @@ private:
             syncCurrentFromActive();
         } else if (const param_desc_t* d = param_find((uint16_t)id, nullptr)) {
             mr_scene_plugin_set_param(&sp, (uint16_t)id, (uint8_t)std::lround(v * (d->count - 1)));
-            audioMirrorMask |= (uint16_t)(1u << mr_scene_plugin_active_slot(&sp));
+            if (!plockIntercept) audioMirrorMask |= (uint16_t)(1u << mr_scene_plugin_active_slot(&sp));
         }
     }
 
@@ -2348,6 +2812,859 @@ void SceneBarView::onMouseWheelEvent(VSTGUI::MouseWheelEvent& event)
     }
 }
 
+// ---- Song views (plan/05) ----------------------------------------------------------
+
+namespace {
+
+const char* const kSongNoteNames[12] = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
+const char* const kSongModeNames[MR_SONG_NUM_MODES] = {"OFF", "PATTERN", "CHAIN"};
+
+std::string songNote(int n) { return std::string(kSongNoteNames[((n % 12) + 12) % 12]) + std::to_string(n / 12 - 1); }
+
+// The chord quality whose shape the event has, or -1 (a recorded voicing that isn't one).
+int songQuality(const mr_song_event_t& e)
+{
+    for (uint8_t q = 0; q < CHORD_QUALITY_COUNT; q++) {
+        const chord_shape_t* sh = chord_quality_shape(q);
+        if (sh->count != e.count) continue;
+        bool same = true;
+        for (uint8_t i = 1; i < sh->count; i++) same = same && sh->intervals[i] == e.iv[i - 1];
+        if (same) return q;
+    }
+    return -1;
+}
+
+// "Am7", "C", "G7sus4"; a shape with no name: "C (4)".
+std::string songChordName(const mr_song_event_t& e)
+{
+    std::string root = kSongNoteNames[e.root % 12];
+    int q = songQuality(e);
+    if (q < 0) return root + " (" + std::to_string(e.count) + ")";
+    static const char* const kShort[CHORD_QUALITY_COUNT] = {"",   "m",  "dim", "aug", "sus4", "sus2", "7",    "maj7",
+                                                            "m7", "m7b5", "dim7", "6", "m6",   "mMaj7", "7sus4"};
+    return root + kShort[q];
+}
+
+// Song ticks as "bar.beat" (1-based), "bar.beat.16th" off the beat.
+std::string songPos(uint32_t t)
+{
+    uint32_t bar = t / MR_SONG_BAR_TICKS + 1, beat = (t % MR_SONG_BAR_TICKS) / MR_SONG_PPQ + 1, six = (t % MR_SONG_PPQ) / 12;
+    std::string s = std::to_string(bar) + "." + std::to_string(beat);
+    if (six) s += "." + std::to_string(six + 1);
+    return s;
+}
+
+std::string songBars(uint32_t ticks)
+{
+    uint32_t bars = ticks / MR_SONG_BAR_TICKS;
+    if (ticks % MR_SONG_BAR_TICKS == 0) return std::to_string(bars) + (bars == 1 ? " bar" : " bars");
+    return std::to_string(ticks / MR_SONG_PPQ) + " beats";
+}
+
+int barOptIndex(uint32_t bars)
+{
+    int best = 0;
+    for (int i = 0; i < (int)MR_SONG_NUM_BAR_OPTS; i++)
+        if (mr_song_bar_opts[i] <= bars) best = i;
+    return best;
+}
+
+void songButton(VSTGUI::CDrawContext* ctx, const VSTGUI::CRect& r, const char* text, bool lit, VSTGUI::CColor col,
+                bool enabled = true)
+{
+    const th::Theme& t = th::theme();
+    th::tile(ctx, r, lit, col, 4);
+    ctx->setFont(th::font(12, true));
+    ctx->setFontColor(lit ? t.selectText : enabled ? t.text : th::withAlpha(t.dim, 0.6));
+    ctx->drawString(text, r, VSTGUI::kCenterText);
+}
+
+// A value box with < > ends: "<  label: value  >".
+void songStepper(VSTGUI::CDrawContext* ctx, const VSTGUI::CRect& r, const char* label, const std::string& value,
+                 bool enabled = true)
+{
+    const th::Theme& t = th::theme();
+    th::fillRound(ctx, r, 4, t.screen);
+    th::strokeRound(ctx, VSTGUI::CRect(r).inset(0.5, 0.5), 4, t.frame);
+    ctx->setFont(th::font(12, true));
+    VSTGUI::CColor ink = enabled ? t.text : th::withAlpha(t.dim, 0.6);
+    ctx->setFontColor(enabled ? t.dim : th::withAlpha(t.dim, 0.5));
+    ctx->drawString("<", VSTGUI::CRect(r.left + 4, r.top, r.left + 16, r.bottom), VSTGUI::kCenterText);
+    ctx->drawString(">", VSTGUI::CRect(r.right - 16, r.top, r.right - 4, r.bottom), VSTGUI::kCenterText);
+    std::string s = label && *label ? std::string(label) + "  " + value : value;
+    ctx->setFontColor(ink);
+    ctx->drawString(s.c_str(), VSTGUI::CRect(r.left + 16, r.top, r.right - 16, r.bottom), VSTGUI::kCenterText);
+}
+
+// A click on a stepper: -1 on its left half, +1 on its right half.
+int stepperDir(const VSTGUI::CRect& r, VSTGUI::CPoint p) { return p.x < r.getCenter().x ? -1 : 1; }
+
+} // namespace
+
+// ---- SongBarView ---------------------------------------------------------------------
+
+SongBarView::Layout SongBarView::layout() const
+{
+    using VSTGUI::CRect;
+    const CRect& r = getViewSize();
+    const double y0 = r.top + 6, y1 = r.bottom - 6;
+    double x = r.left + 12;
+    auto take = [&](double w, double gap) {
+        CRect out(x, y0, x + w, y1);
+        x += w + gap;
+        return out;
+    };
+    Layout L {};
+    L.title = take(50, 8);
+    for (int m = 0; m < MR_SONG_NUM_MODES; m++) L.mode[m] = take(m == 0 ? 44 : 66, m == MR_SONG_NUM_MODES - 1 ? 14 : 4);
+    for (int p = 0; p < MR_SONG_MAX_PATTERNS; p++) L.pat[p] = take(30, p == MR_SONG_MAX_PATTERNS - 1 ? 14 : 3);
+    double rx = r.right - 12;
+    auto rtake = [&](double w, double gap) {
+        CRect out(rx - w, y0, rx, y1);
+        rx -= w + gap;
+        return out;
+    };
+    L.editBtn = rtake(88, 8);
+    L.plock = rtake(104, 6);
+    L.rec = rtake(64, 12);
+    L.status = CRect(x, y0, std::max(x + 40, rx), y1);
+    return L;
+}
+
+uint64_t SongBarView::signature() const
+{
+    const mr_song_bank_t& b = plug->songBank();
+    uint64_t h = plug->songSummaryHash(true);
+    for (int p = 0; p < MR_SONG_MAX_PATTERNS; p++) {
+        uint8_t v[2] = {b.pats[p].event_count, b.pats[p].lock_count};
+        h = th::hashOf(v, h);
+    }
+    return h;
+}
+
+void SongBarView::draw(VSTGUI::CDrawContext* ctx)
+{
+    using namespace VSTGUI;
+    const th::Theme& t = th::theme();
+    ctx->setDrawMode(kAntiAliasing);
+    Layout L = layout();
+    const mr_song_bank_t& b = plug->songBank();
+    const uint8_t mode = plug->songMode(), active = plug->songActivePat(), queued = plug->songQueuedPat();
+    const uint8_t rec = plug->songRecState(), recPat = plug->songRecPat();
+    const bool playing = plug->songPlaying();
+
+    ctx->setFont(th::font(13, true));
+    ctx->setFontColor(t.accent);
+    ctx->drawString("SONG", L.title, kLeftText);
+    static const char* const kModeShort[MR_SONG_NUM_MODES] = {"OFF", "PAT", "CHAIN"};
+    for (int m = 0; m < MR_SONG_NUM_MODES; m++) songButton(ctx, L.mode[m], kModeShort[m], mode == m, t.accent);
+
+    char buf[64];
+    for (int p = 0; p < MR_SONG_MAX_PATTERNS; p++) {
+        const mr_song_pat_t& pat = b.pats[p];
+        bool isRec = rec != MR_SONG_REC_IDLE && recPat == p;
+        bool on = isRec || (p == active && mode != MR_SONG_OFF);
+        CColor col = isRec ? t.rec : playing ? t.play : t.accent;
+        th::tile(ctx, L.pat[p], on, col, 4);
+        if (p == queued) th::strokeRound(ctx, CRect(L.pat[p]).inset(1, 1), 4, t.accentHi, 2);
+        else if (p == plug->uiSongEditPat && !on) th::strokeRound(ctx, CRect(L.pat[p]).inset(0.5, 0.5), 4, t.accent);
+        std::snprintf(buf, sizeof buf, "%d", p + 1);
+        ctx->setFont(th::font(12, true));
+        ctx->setFontColor(on ? t.selectText : pat.event_count ? t.text : th::withAlpha(t.dim, 0.7));
+        ctx->drawString(buf, L.pat[p], kCenterText);
+        if (pat.lock_count) { // a dot: this pattern has P-locks
+            CRect dot(L.pat[p].right - 7, L.pat[p].top + 3, L.pat[p].right - 3, L.pat[p].top + 7);
+            th::fillRound(ctx, dot, 2, on ? t.selectText : t.sec[6]);
+        }
+    }
+
+    // status: what plays and where
+    std::string st;
+    uint16_t pos = plug->songPlayPos();
+    if (rec == MR_SONG_REC_CUED) st = "REC P" + std::to_string(recPat + 1) + " cued: next bar / first chord";
+    else if (rec == MR_SONG_REC_RECORDING) st = "REC P" + std::to_string(recPat + 1) + "  " + songPos(pos);
+    else if (mode == MR_SONG_OFF) st = "Keys conduct the parts";
+    else if (!playing) st = std::string(mode == MR_SONG_CHAIN ? "Chain" : "P" + std::to_string(active + 1)) + ": starts with the transport";
+    else if (mode == MR_SONG_PATTERN) {
+        st = "P" + std::to_string(active + 1) + "  " + songPos(pos);
+        if (queued < MR_SONG_MAX_PATTERNS) st += "  > P" + std::to_string(queued + 1);
+    } else {
+        uint8_t cp = plug->songChainPos();
+        st = "Chain " + std::to_string(cp + 1) + "/" + std::to_string(b.chain_len) + "  P" + std::to_string(active + 1);
+        if (cp < b.chain_len && b.chain[cp].repeats > 1)
+            st += " (" + std::to_string(plug->songChainRep() + 1) + "/" + std::to_string(b.chain[cp].repeats) + ")";
+        st += "  " + songPos(pos);
+    }
+    if (plug->songSoloActive() && b.solo_port)
+        st += "   keys > Out " + std::to_string(b.solo_port) + " Ch " + std::to_string(b.solo_ch + 1);
+    th::fillRound(ctx, L.status, 4, t.screen);
+    ctx->setFont(th::font(12, true));
+    ctx->setFontColor(rec != MR_SONG_REC_IDLE ? t.rec : t.text);
+    ctx->drawString(st.c_str(), CRect(L.status).inset(8, 0), kLeftText);
+
+    songButton(ctx, L.rec, rec == MR_SONG_REC_CUED ? "CUED" : "REC", rec != MR_SONG_REC_IDLE, t.rec);
+    bool armed = plug->songPlockArmed();
+    std::snprintf(buf, sizeof buf, armed ? "P-LOCK P%d" : "P-LOCK", plug->songPlockPat() + 1);
+    songButton(ctx, L.plock, buf, armed, t.sec[6]);
+    songButton(ctx, L.editBtn, "Song...", plug->isSongOverlayOpen(), t.accent);
+    setDirty(false);
+}
+
+void SongBarView::onMouseDownEvent(VSTGUI::MouseDownEvent& event)
+{
+    if (!event.buttonState.isLeft()) return;
+    Layout L = layout();
+    VSTGUI::CPoint p = event.mousePosition;
+    for (int m = 0; m < MR_SONG_NUM_MODES; m++) {
+        if (L.mode[m].pointInside(p)) {
+            plug->setSongMode((mr_song_mode_t)m);
+            event.consumed = true;
+        }
+    }
+    for (int i = 0; i < MR_SONG_MAX_PATTERNS; i++) {
+        if (L.pat[i].pointInside(p)) {
+            plug->selectSongPat((uint8_t)i); // queued at the pattern's end while one plays
+            event.consumed = true;
+        }
+    }
+    if (L.rec.pointInside(p)) {
+        plug->toggleSongRec(plug->uiSongEditPat);
+        event.consumed = true;
+    } else if (L.plock.pointInside(p)) {
+        bool armed = plug->songPlockArmed() && plug->songPlockPat() == plug->uiSongEditPat;
+        plug->setSongPlockArm(!armed, plug->uiSongEditPat);
+        event.consumed = true;
+    } else if (L.editBtn.pointInside(p)) {
+        plug->setSongOverlayOpen(true);
+        event.consumed = true;
+    }
+    if (event.consumed) invalid();
+}
+
+void SongBarView::onMouseWheelEvent(VSTGUI::MouseWheelEvent& event)
+{
+    double dy = event.deltaY != 0 ? event.deltaY : -event.deltaX;
+    Layout L = layout();
+    if (dy == 0) return;
+    for (int m = 0; m < MR_SONG_NUM_MODES; m++) {
+        if (L.mode[m].pointInside(event.mousePosition)) {
+            int next = std::clamp((int)plug->songMode() + (dy > 0 ? 1 : -1), 0, (int)MR_SONG_NUM_MODES - 1);
+            plug->setSongMode((mr_song_mode_t)next);
+            event.consumed = true;
+            invalid();
+        }
+    }
+}
+
+// ---- SongOverlayView -----------------------------------------------------------------
+
+bool SongOverlayView::attached(VSTGUI::CView* parent)
+{
+    plug->registerSongOverlay(this);
+    timer = VSTGUI::makeOwned<VSTGUI::CVSTGUITimer>([this](VSTGUI::CVSTGUITimer*) { poll(); }, 50);
+    return CView::attached(parent);
+}
+
+bool SongOverlayView::removed(VSTGUI::CView* parent)
+{
+    if (timer) timer->stop();
+    timer = nullptr;
+    plug->unregisterSongOverlay(this);
+    return CView::removed(parent);
+}
+
+uint64_t SongOverlayView::signature() const
+{
+    // the bank itself (edits from here, a take, P-locks from the processor)
+    const mr_song_bank_t& b = plug->songBank();
+    return th::hashBytes(&b, sizeof b, plug->songSummaryHash(false));
+}
+
+void SongOverlayView::poll()
+{
+    if (!isVisible()) return;
+    uint64_t sig = signature();
+    uint64_t head = plug->songSummaryHash(true);
+    if (sig != shown) {
+        shown = sig;
+        shownHead = head;
+        invalid();
+    } else if (head != shownHead) { // only the playhead moved: redraw the timeline
+        shownHead = head;
+        invalidRect(VSTGUI::CRect(layout().timeline).extend(4, 4));
+    }
+}
+
+SongOverlayView::Layout SongOverlayView::layout() const
+{
+    using VSTGUI::CRect;
+    const CRect& r = getViewSize();
+    Layout L {};
+    L.card = CRect(r.left + 30, r.top + 30, r.right - 30, r.bottom - 30);
+    const double x0 = L.card.left + 20, x1 = L.card.right - 20;
+    double x = x0, y = L.card.top + 16, h = 28;
+    auto take = [&](double w, double gap) {
+        CRect out(x, y, x + w, y + h);
+        x += w + gap;
+        return out;
+    };
+    // header: title, mode, REC + its settings, Solo Thru, Done
+    L.header = CRect(x0, y, x1, y + h);
+    L.title = take(70, 12);
+    for (int m = 0; m < MR_SONG_NUM_MODES; m++) L.mode[m] = take(80, m == MR_SONG_NUM_MODES - 1 ? 24 : 4);
+    L.rec = take(70, 6);
+    L.recBars = take(150, 6);
+    L.recQuant = take(150, 24);
+    L.soloLbl = take(70, 4);
+    L.soloPort = take(96, 4);
+    L.soloCh = take(86, 0);
+    L.close = CRect(x1 - 80, y, x1, y + h);
+
+    // pattern bank
+    y += h + 18;
+    x = x0;
+    L.patLbl = take(70, 12);
+    for (int p = 0; p < MR_SONG_MAX_PATTERNS; p++) L.pat[p] = take(38, 4);
+    x += 20;
+    L.patLen = take(160, 8);
+    L.patClear = take(70, 0);
+
+    // timeline
+    y += h + 14;
+    L.timeline = CRect(x0, y, x1, y + 96);
+
+    // chord editor
+    y = L.timeline.bottom + 14;
+    x = x0;
+    L.evLbl = take(70, 12);
+    L.evAdd = take(70, 8);
+    L.evRoot = take(130, 6);
+    L.evQual = take(150, 6);
+    L.evStart = take(150, 6);
+    L.evLen = take(150, 8);
+    L.evDel = take(70, 0);
+
+    // bottom: chain (left), locks (right)
+    double top = y + h + 22, bottom = L.card.bottom - 18;
+    double split = x0 + (x1 - x0) * 0.6;
+    L.chainBox = CRect(x0, top, split - 10, bottom);
+    L.lockBox = CRect(split + 10, top, x1, bottom);
+
+    x = L.chainBox.left + 12;
+    y = L.chainBox.top + 10;
+    L.chainTitle = take(60, 8);
+    L.chainLoop = take(70, 6);
+    L.chainAdd = take(70, 6);
+    L.chainDel = take(60, 6);
+    L.chainClear = take(60, 14);
+    L.chainPat = take(110, 6);
+    L.chainRep = take(110, 0);
+    L.chainInfo = CRect(L.chainBox.left + 12, L.chainBox.bottom - 26, L.chainBox.right - 12, L.chainBox.bottom - 6);
+    const int perRow = 8;
+    const double cw = (L.chainBox.getWidth() - 24 - (perRow - 1) * 6) / perRow, ch = 30;
+    for (int i = 0; i < MR_SONG_CHAIN_MAX; i++) {
+        double cx = L.chainBox.left + 12 + (i % perRow) * (cw + 6);
+        double cy = L.chainBox.top + 52 + (i / perRow) * (ch + 6);
+        L.cell[i] = CRect(cx, cy, cx + cw, cy + ch);
+    }
+
+    x = L.lockBox.left + 12;
+    y = L.lockBox.top + 10;
+    L.lockTitle = take(150, 8);
+    L.lockArm = take(110, 6);
+    L.lockClear = take(70, 0);
+    for (int i = 0; i < MR_SONG_PAT_LOCKS; i++) {
+        double ry = L.lockBox.top + 52 + i * 24;
+        L.lockRow[i] = CRect(L.lockBox.left + 12, ry, L.lockBox.right - 40, ry + 20);
+        L.lockDel[i] = CRect(L.lockBox.right - 34, ry, L.lockBox.right - 12, ry + 20);
+    }
+    return L;
+}
+
+SongOverlayView::Hit SongOverlayView::hitAt(VSTGUI::CPoint p) const
+{
+    Layout L = layout();
+    const mr_song_bank_t& b = plug->songBank();
+    const mr_song_pat_t& pat = b.pats[plug->uiSongEditPat];
+    if (L.close.pointInside(p)) return kClose;
+    for (int m = 0; m < MR_SONG_NUM_MODES; m++)
+        if (L.mode[m].pointInside(p)) return (Hit)(kMode0 + m);
+    if (L.rec.pointInside(p)) return kRec;
+    if (L.recBars.pointInside(p)) return kRecBars;
+    if (L.recQuant.pointInside(p)) return kRecQuant;
+    if (L.soloPort.pointInside(p)) return kSoloPort;
+    if (L.soloCh.pointInside(p)) return kSoloCh;
+    for (int i = 0; i < MR_SONG_MAX_PATTERNS; i++)
+        if (L.pat[i].pointInside(p)) return (Hit)(kPat0 + i);
+    if (L.patLen.pointInside(p)) return kPatLen;
+    if (L.patClear.pointInside(p)) return kPatClear;
+    if (L.timeline.pointInside(p)) return kTimeline;
+    if (L.evAdd.pointInside(p)) return kEvAdd;
+    if (L.evRoot.pointInside(p)) return kEvRoot;
+    if (L.evQual.pointInside(p)) return kEvQual;
+    if (L.evStart.pointInside(p)) return kEvStart;
+    if (L.evLen.pointInside(p)) return kEvLen;
+    if (L.evDel.pointInside(p)) return kEvDel;
+    if (L.chainLoop.pointInside(p)) return kChainLoop;
+    if (L.chainAdd.pointInside(p)) return kChainAdd;
+    if (L.chainDel.pointInside(p)) return kChainDel;
+    if (L.chainClear.pointInside(p)) return kChainClear;
+    if (L.chainPat.pointInside(p)) return kChainPat;
+    if (L.chainRep.pointInside(p)) return kChainRep;
+    for (int i = 0; i <= b.chain_len && i < (int)MR_SONG_CHAIN_MAX; i++)
+        if (L.cell[i].pointInside(p)) return (Hit)(kCell0 + i);
+    if (L.lockArm.pointInside(p)) return kLockArm;
+    if (L.lockClear.pointInside(p)) return kLockClear;
+    for (int i = 0; i < pat.lock_count && i < (int)MR_SONG_PAT_LOCKS; i++)
+        if (L.lockDel[i].pointInside(p)) return (Hit)(kLockDel0 + i);
+    return kNone;
+}
+
+void SongOverlayView::draw(VSTGUI::CDrawContext* ctx)
+{
+    using namespace VSTGUI;
+    const th::Theme& t = th::theme();
+    ctx->setDrawMode(kAntiAliasing);
+    Layout L = layout();
+    const mr_song_bank_t& b = plug->songBank();
+    const uint8_t ep = plug->uiSongEditPat;
+    const mr_song_pat_t& pat = b.pats[ep];
+    const uint8_t mode = plug->songMode(), active = plug->songActivePat(), rec = plug->songRecState();
+    const bool playing = plug->songPlaying();
+    int sel = plug->uiSongSelEv < pat.event_count ? plug->uiSongSelEv : -1;
+    char buf[96];
+    auto fTitle = th::font(16, true), fBody = th::font(12, true), fSmall = th::font(11, false);
+
+    // backdrop + card (flat fills: cheap to repaint)
+    ctx->setFillColor(th::withAlpha(t.back, 0.88));
+    ctx->drawRect(getViewSize(), kDrawFilled);
+    th::fillRound(ctx, L.card, 12, t.plate);
+    th::strokeRound(ctx, CRect(L.card).inset(0.5, 0.5), 12, t.frame);
+
+    // header
+    ctx->setFont(fTitle);
+    ctx->setFontColor(t.accent);
+    ctx->drawString("SONG", L.title, kLeftText);
+    for (int m = 0; m < MR_SONG_NUM_MODES; m++) songButton(ctx, L.mode[m], kSongModeNames[m], mode == m, t.accent);
+    songButton(ctx, L.rec, rec == MR_SONG_REC_CUED ? "CUED" : rec ? "STOP" : "REC", rec != MR_SONG_REC_IDLE, t.rec);
+    songStepper(ctx, L.recBars, "Take", songBars((uint32_t)b.rec_bars * MR_SONG_BAR_TICKS));
+    songStepper(ctx, L.recQuant, "Quantize", mr_song_quant_name(b.rec_quantize));
+    ctx->setFont(fBody);
+    ctx->setFontColor(t.dim);
+    ctx->drawString("Solo thru", L.soloLbl, kRightText);
+    songStepper(ctx, L.soloPort, "", b.solo_port ? "Out " + std::to_string(b.solo_port) : std::string("Off"));
+    songStepper(ctx, L.soloCh, "", "Ch " + std::to_string(b.solo_ch + 1), b.solo_port != 0);
+    songButton(ctx, L.close, "Done", false, t.accent);
+
+    // pattern bank
+    ctx->setFont(fBody);
+    ctx->setFontColor(t.dim);
+    ctx->drawString("PATTERN", L.patLbl, kLeftText);
+    for (int p = 0; p < MR_SONG_MAX_PATTERNS; p++) {
+        bool isRec = rec != MR_SONG_REC_IDLE && plug->songRecPat() == p;
+        bool on = p == ep;
+        th::tile(ctx, L.pat[p], on, isRec ? t.rec : t.accent, 4);
+        if (p == active && mode != MR_SONG_OFF)
+            th::strokeRound(ctx, CRect(L.pat[p]).inset(1, 1), 4, playing ? t.play : t.dim, 2);
+        std::snprintf(buf, sizeof buf, "P%d", p + 1);
+        ctx->setFontColor(on ? t.selectText : b.pats[p].event_count ? t.text : th::withAlpha(t.dim, 0.7));
+        ctx->drawString(buf, L.pat[p], kCenterText);
+    }
+    songStepper(ctx, L.patLen, "Length", songBars(pat.length));
+    songButton(ctx, L.patClear, "Clear", false, t.rec);
+
+    // timeline: bars, beats, the chords, the playhead
+    CRect tl = L.timeline;
+    th::fillRound(ctx, tl, 6, t.screen);
+    th::strokeRound(ctx, CRect(tl).inset(0.5, 0.5), 6, t.frame);
+    const double len = std::max<double>(pat.length, 1);
+    auto xAt = [&](double ticks) { return tl.left + 8 + (tl.getWidth() - 16) * ticks / len; };
+    for (uint32_t k = 0; k <= pat.length; k += MR_SONG_PPQ) {
+        bool bar = k % MR_SONG_BAR_TICKS == 0;
+        ctx->setFrameColor(th::withAlpha(bar ? t.text : t.dim, bar ? 0.45 : 0.18));
+        ctx->setLineWidth(1);
+        ctx->drawLine(CPoint(xAt(k), tl.top + (bar ? 4 : 18)), CPoint(xAt(k), tl.bottom - 4));
+        if (bar && k < pat.length) {
+            ctx->setFont(fSmall);
+            ctx->setFontColor(t.dim);
+            ctx->drawString(std::to_string(k / MR_SONG_BAR_TICKS + 1).c_str(), CRect(xAt(k) + 4, tl.top + 2, xAt(k) + 40, tl.top + 16), kLeftText);
+        }
+    }
+    for (int i = 0; i < pat.event_count; i++) {
+        const mr_song_event_t& e = pat.events[i];
+        CRect er(xAt(e.start) + 1, tl.top + 20, xAt(e.start + e.len) - 1, tl.bottom - 8);
+        CColor col = t.sec[(e.root % 12) % th::kSections];
+        th::fillRound(ctx, er, 5, th::withAlpha(col, i == sel ? 0.55 : 0.30));
+        th::strokeRound(ctx, CRect(er).inset(0.5, 0.5), 5, i == sel ? t.accentHi : th::withAlpha(col, 0.8), i == sel ? 2 : 1);
+        ctx->setFont(th::font(14, true));
+        ctx->setFontColor(t.text);
+        ctx->drawString(songChordName(e).c_str(), CRect(er).inset(6, 0), kCenterText);
+    }
+    if (!pat.event_count) {
+        ctx->setFont(fBody);
+        ctx->setFontColor(t.dim);
+        ctx->drawString("Empty: Add a chord, double-click a beat, or REC a take from the keys", tl, kCenterText);
+    }
+    bool here = playing && ((mode != MR_SONG_OFF && active == ep) || (rec == MR_SONG_REC_RECORDING && plug->songRecPat() == ep));
+    if (here) {
+        double px = xAt(std::min<double>(plug->songPlayPos(), len));
+        th::glowLine(ctx, CPoint(px, tl.top + 2), CPoint(px, tl.bottom - 2), rec ? t.rec : t.play, 2);
+    }
+
+    // chord editor
+    ctx->setFont(fBody);
+    ctx->setFontColor(t.dim);
+    ctx->drawString("CHORD", L.evLbl, kLeftText);
+    songButton(ctx, L.evAdd, "Add", false, t.accent, pat.event_count < MR_SONG_PAT_EVENTS);
+    bool has = sel >= 0;
+    const mr_song_event_t* se = has ? &pat.events[sel] : nullptr;
+    int q = has ? songQuality(*se) : -1;
+    songStepper(ctx, L.evRoot, "Root", has ? songNote(se->root) : "-", has);
+    songStepper(ctx, L.evQual, "", has ? (q >= 0 ? chord_quality_name((uint8_t)q) : "(voicing)") : "-", has);
+    songStepper(ctx, L.evStart, "At", has ? songPos(se->start) : "-", has);
+    songStepper(ctx, L.evLen, "Len", has ? mr_song_dur_name(mr_song_dur_nearest(se->len)) : "-", has);
+    songButton(ctx, L.evDel, "Delete", false, t.rec, has);
+
+    // chain
+    th::fillRound(ctx, L.chainBox, 8, t.well);
+    ctx->setFont(fBody);
+    ctx->setFontColor(t.accent);
+    ctx->drawString("CHAIN", L.chainTitle, kLeftText);
+    songButton(ctx, L.chainLoop, "Loop", b.chain_loop != 0, t.accent);
+    std::snprintf(buf, sizeof buf, "+ P%d", ep + 1);
+    songButton(ctx, L.chainAdd, buf, false, t.accent, b.chain_len < MR_SONG_CHAIN_MAX);
+    int cs = plug->uiSongSelChain < b.chain_len ? plug->uiSongSelChain : -1;
+    songButton(ctx, L.chainDel, "Del", false, t.rec, cs >= 0);
+    songButton(ctx, L.chainClear, "Clear", false, t.rec, b.chain_len > 0);
+    songStepper(ctx, L.chainPat, "", cs >= 0 ? "P" + std::to_string(b.chain[cs].pat + 1) : "-", cs >= 0);
+    songStepper(ctx, L.chainRep, "", cs >= 0 ? "x" + std::to_string(b.chain[cs].repeats) : "-", cs >= 0);
+    for (int i = 0; i < b.chain_len; i++) {
+        const mr_song_chain_step_t& c = b.chain[i];
+        bool now = mode == MR_SONG_CHAIN && playing && plug->songChainPos() == i;
+        th::tile(ctx, L.cell[i], now, t.play, 4);
+        if (i == cs) th::strokeRound(ctx, CRect(L.cell[i]).inset(1, 1), 4, t.accentHi, 2);
+        std::snprintf(buf, sizeof buf, c.repeats > 1 ? "P%d x%d" : "P%d", c.pat + 1, c.repeats);
+        ctx->setFont(fBody);
+        ctx->setFontColor(now ? t.selectText : t.text);
+        ctx->drawString(buf, L.cell[i], kCenterText);
+    }
+    if (b.chain_len < MR_SONG_CHAIN_MAX) {
+        th::strokeRound(ctx, CRect(L.cell[b.chain_len]).inset(0.5, 0.5), 4, th::withAlpha(t.dim, 0.5));
+        ctx->setFontColor(t.dim);
+        ctx->drawString("+", L.cell[b.chain_len], kCenterText);
+    }
+    uint32_t total = mr_song_chain_total_ticks(&b);
+    std::snprintf(buf, sizeof buf, "%d steps, %u bars%s", b.chain_len, (unsigned)(total / MR_SONG_BAR_TICKS),
+                  b.chain_loop ? ", loops" : ", then stops");
+    ctx->setFont(fSmall);
+    ctx->setFontColor(t.dim);
+    ctx->drawString(buf, L.chainInfo, kLeftText);
+
+    // locks
+    th::fillRound(ctx, L.lockBox, 8, t.well);
+    std::snprintf(buf, sizeof buf, "P-LOCKS  P%d", ep + 1);
+    ctx->setFont(fBody);
+    ctx->setFontColor(t.sec[6]);
+    ctx->drawString(buf, L.lockTitle, kLeftText);
+    bool armedHere = plug->songPlockArmed() && plug->songPlockPat() == ep;
+    songButton(ctx, L.lockArm, armedHere ? "ARMED" : "Arm", armedHere, t.sec[6]);
+    songButton(ctx, L.lockClear, "Clear", false, t.rec, pat.lock_count > 0);
+    for (int i = 0; i < pat.lock_count && i < (int)MR_SONG_PAT_LOCKS; i++) {
+        uint8_t inst = 0;
+        const param_desc_t* d = param_find(pat.locks[i].param_id, &inst);
+        char name[64] = "?", val[32] = "";
+        if (d) {
+            param_title(d, inst, name, sizeof name);
+            param_format(d, pat.locks[i].value, val, sizeof val);
+        }
+        th::fillRound(ctx, L.lockRow[i], 3, t.screen);
+        ctx->setFont(fBody);
+        ctx->setFontColor(t.text);
+        ctx->drawString(name, CRect(L.lockRow[i]).inset(8, 0), kLeftText);
+        ctx->setFontColor(t.sec[6]);
+        ctx->drawString(val, CRect(L.lockRow[i]).inset(8, 0), kRightText);
+        songButton(ctx, L.lockDel[i], "x", false, t.rec);
+    }
+    if (!pat.lock_count) {
+        ctx->setFont(fSmall);
+        ctx->setFontColor(t.dim);
+        CRect hint(L.lockBox.left + 12, L.lockBox.top + 52, L.lockBox.right - 12, L.lockBox.top + 70);
+        ctx->drawString("Arm, then turn a part or groove control:", hint, kLeftText);
+        hint.offset(0, 18);
+        ctx->drawString("it's saved on this pattern, not the rig.", hint, kLeftText);
+    }
+    setDirty(false);
+}
+
+void SongOverlayView::act(Hit h, int step, VSTGUI::CPoint p, bool doubleClick)
+{
+    Layout L = layout();
+    const mr_song_bank_t& b = plug->songBank();
+    const uint8_t ep = plug->uiSongEditPat;
+    const mr_song_pat_t& pat = b.pats[ep];
+    const int sel = plug->uiSongSelEv < pat.event_count ? plug->uiSongSelEv : -1;
+    const int cs = plug->uiSongSelChain < b.chain_len ? plug->uiSongSelChain : -1;
+    auto dirOf = [&](const VSTGUI::CRect& r) { return step ? step : stepperDir(r, p); };
+    // Edit the selected chord; the selection follows it if it moves.
+    auto editEvent = [&](auto&& change) {
+        if (sel < 0) return;
+        mr_song_event_t e = pat.events[sel];
+        if (!change(e)) return;
+        uint16_t start = e.start;
+        plug->editSong([&](mr_song_t* t) { mr_song_pat_update_event(t, ep, (uint8_t)sel, &e); });
+        const mr_song_pat_t& np = plug->songBank().pats[ep];
+        for (int i = 0; i < np.event_count; i++)
+            if (np.events[i].start == start) plug->uiSongSelEv = i;
+    };
+
+    if (h >= kMode0 && h < kMode0 + MR_SONG_NUM_MODES) {
+        plug->setSongMode((mr_song_mode_t)(step ? std::clamp((int)plug->songMode() + step, 0, (int)MR_SONG_NUM_MODES - 1) : h - kMode0));
+    } else if (h >= kPat0 && h <= kPatLast) {
+        plug->selectSongPat((uint8_t)(step ? std::clamp((int)ep + step, 0, (int)MR_SONG_MAX_PATTERNS - 1) : h - kPat0));
+    } else if (h >= kCell0 && h <= kCellLast) {
+        int i = h - kCell0;
+        if (i == b.chain_len) { // the "+" cell
+            if (!step) plug->editSong([&](mr_song_t* t) { plug->uiSongSelChain = mr_song_chain_add(t, ep, 1); });
+        } else if (step) { // wheel: its pattern
+            plug->editSong([&](mr_song_t* t) {
+                mr_song_chain_set(t, (uint8_t)i, (uint8_t)std::clamp(b.chain[i].pat + step, 0, (int)MR_SONG_MAX_PATTERNS - 1),
+                                  b.chain[i].repeats);
+            });
+        } else {
+            plug->uiSongSelChain = i;
+        }
+    } else if (h >= kLockDel0 && h <= kLockDelLast) {
+        if (!step) {
+            uint16_t id = pat.locks[h - kLockDel0].param_id;
+            plug->editSong([&](mr_song_t* t) { mr_song_lock_remove(t, ep, id); });
+        }
+    } else {
+        switch (h) {
+        case kClose:
+            if (!step) plug->setSongOverlayOpen(false);
+            break;
+        case kRec:
+            if (!step) plug->toggleSongRec(ep);
+            break;
+        case kRecBars: {
+            int i = std::clamp(barOptIndex(b.rec_bars) + dirOf(L.recBars), 0, (int)MR_SONG_NUM_BAR_OPTS - 1);
+            plug->editSong([&](mr_song_t* t) { t->bank.rec_bars = mr_song_bar_opts[i]; });
+            break;
+        }
+        case kRecQuant: {
+            int q = std::clamp((int)b.rec_quantize + dirOf(L.recQuant), 0, (int)MR_SONG_NUM_QUANTS - 1);
+            plug->editSong([&](mr_song_t* t) { t->bank.rec_quantize = (uint8_t)q; });
+            break;
+        }
+        case kSoloPort: {
+            int v = std::clamp((int)b.solo_port + dirOf(L.soloPort), 0, (int)MR_PLUGIN_OUTS);
+            plug->editSong([&](mr_song_t* t) { t->bank.solo_port = (uint8_t)v; });
+            break;
+        }
+        case kSoloCh: {
+            int v = std::clamp((int)b.solo_ch + dirOf(L.soloCh), 0, 15);
+            plug->editSong([&](mr_song_t* t) { t->bank.solo_ch = (uint8_t)v; });
+            break;
+        }
+        case kPatLen: {
+            int i = std::clamp(barOptIndex(pat.length / MR_SONG_BAR_TICKS) + dirOf(L.patLen), 0, (int)MR_SONG_NUM_BAR_OPTS - 1);
+            plug->editSong([&](mr_song_t* t) { mr_song_pat_set_length(t, ep, (uint16_t)(mr_song_bar_opts[i] * MR_SONG_BAR_TICKS)); });
+            break;
+        }
+        case kPatClear:
+            if (!step) {
+                plug->editSong([&](mr_song_t* t) { mr_song_pat_clear(t, ep); });
+                plug->uiSongSelEv = -1;
+            }
+            break;
+        case kTimeline: {
+            VSTGUI::CRect tl = L.timeline;
+            double f = std::clamp((p.x - tl.left - 8) / std::max(1.0, tl.getWidth() - 16), 0.0, 0.9999);
+            uint32_t at = (uint32_t)(f * pat.length);
+            int hit = -1;
+            for (int i = 0; i < pat.event_count; i++)
+                if (at >= pat.events[i].start && at < (uint32_t)pat.events[i].start + pat.events[i].len) hit = i;
+            if (step) { // wheel over the timeline: the selected chord's root
+                if (hit >= 0) plug->uiSongSelEv = hit;
+                act(kEvRoot, step, p, false);
+                return;
+            }
+            if (hit >= 0) {
+                plug->uiSongSelEv = hit;
+            } else if (doubleClick && pat.event_count < MR_SONG_PAT_EVENTS) {
+                // a new chord on that beat, up to the next one (at most a bar): the last
+                // selected / previous chord's, or the detector's chord on C3
+                uint16_t start = (uint16_t)(at / MR_SONG_PPQ * MR_SONG_PPQ);
+                uint16_t end = (uint16_t)std::min<uint32_t>(pat.length, start + MR_SONG_BAR_TICKS);
+                const mr_song_event_t* like = nullptr;
+                for (int i = 0; i < pat.event_count; i++) {
+                    if (pat.events[i].start > start) {
+                        end = std::min<uint16_t>(end, pat.events[i].start);
+                        break;
+                    }
+                    like = &pat.events[i];
+                }
+                mr_song_event_t e {};
+                if (like) {
+                    e = *like;
+                } else {
+                    chord_harmony_t hm;
+                    plug->uiSnapshotRoot(48, 100, &hm);
+                    mr_song_event_from_harmony(&e, 0, 1, &hm);
+                }
+                e.start = start;
+                e.len = (uint16_t)std::max(1, end - start);
+                int idx = -1;
+                plug->editSong([&](mr_song_t* t) { idx = mr_song_pat_add_event(t, ep, &e); });
+                plug->uiSongSelEv = idx;
+            } else {
+                plug->uiSongSelEv = -1;
+            }
+            break;
+        }
+        case kEvAdd:
+            if (!step && pat.event_count < MR_SONG_PAT_EVENTS) {
+                // after the last chord: a copy of it (or the detector's chord on C3), 1 bar
+                chord_harmony_t hm;
+                if (pat.event_count) mr_song_event_to_harmony(&pat.events[pat.event_count - 1], &hm);
+                else plug->uiSnapshotRoot(48, 100, &hm);
+                int idx = -1;
+                plug->editSong([&](mr_song_t* t) { idx = mr_song_pat_append_event(t, ep, MR_SONG_BAR_TICKS, &hm); });
+                if (idx >= 0) plug->uiSongSelEv = idx;
+            }
+            break;
+        case kEvRoot: {
+            int d = dirOf(L.evRoot);
+            editEvent([&](mr_song_event_t& e) {
+                e.root = (uint8_t)std::clamp((int)e.root + d, 0, 127);
+                return true;
+            });
+            break;
+        }
+        case kEvQual: {
+            int d = dirOf(L.evQual);
+            editEvent([&](mr_song_event_t& e) {
+                int q = songQuality(e);
+                q = q < 0 ? 0 : (q + d + (int)CHORD_QUALITY_COUNT) % (int)CHORD_QUALITY_COUNT;
+                mr_song_event_set_quality(&e, (uint8_t)q);
+                return true;
+            });
+            break;
+        }
+        case kEvStart: {
+            int d = dirOf(L.evStart);
+            editEvent([&](mr_song_event_t& e) {
+                int s = std::clamp((int)e.start + d * (int)MR_SONG_PPQ, 0, (int)pat.length - 1);
+                for (int i = 0; i < pat.event_count; i++)
+                    if (i != sel && pat.events[i].start == s) return false; // never on top of another
+                e.start = (uint16_t)s;
+                return true;
+            });
+            break;
+        }
+        case kEvLen: {
+            int d = dirOf(L.evLen);
+            editEvent([&](mr_song_event_t& e) {
+                int i = std::clamp((int)mr_song_dur_nearest(e.len) + d, 0, (int)MR_SONG_NUM_DURS - 1);
+                e.len = mr_song_dur_ticks[i];
+                return true;
+            });
+            break;
+        }
+        case kEvDel:
+            if (!step && sel >= 0) {
+                plug->editSong([&](mr_song_t* t) { mr_song_pat_delete_event(t, ep, (uint8_t)sel); });
+                plug->uiSongSelEv = std::min(sel, (int)plug->songBank().pats[ep].event_count - 1);
+            }
+            break;
+        case kChainLoop:
+            if (!step) plug->editSong([&](mr_song_t* t) { t->bank.chain_loop = t->bank.chain_loop ? 0 : 1; });
+            break;
+        case kChainAdd:
+            if (!step) plug->editSong([&](mr_song_t* t) { plug->uiSongSelChain = mr_song_chain_add(t, ep, 1); });
+            break;
+        case kChainDel:
+            if (!step && cs >= 0) {
+                plug->editSong([&](mr_song_t* t) { mr_song_chain_delete(t, (uint8_t)cs); });
+                plug->uiSongSelChain = std::min(cs, (int)plug->songBank().chain_len - 1);
+            }
+            break;
+        case kChainClear:
+            if (!step) {
+                plug->editSong([](mr_song_t* t) { mr_song_chain_clear(t); });
+                plug->uiSongSelChain = -1;
+            }
+            break;
+        case kChainPat:
+            if (cs >= 0) {
+                int v = std::clamp((int)b.chain[cs].pat + dirOf(L.chainPat), 0, (int)MR_SONG_MAX_PATTERNS - 1);
+                plug->editSong([&](mr_song_t* t) { mr_song_chain_set(t, (uint8_t)cs, (uint8_t)v, b.chain[cs].repeats); });
+            }
+            break;
+        case kChainRep:
+            if (cs >= 0) {
+                int v = std::clamp((int)b.chain[cs].repeats + dirOf(L.chainRep), 1, 16);
+                plug->editSong([&](mr_song_t* t) { mr_song_chain_set(t, (uint8_t)cs, b.chain[cs].pat, (uint8_t)v); });
+            }
+            break;
+        case kLockArm:
+            if (!step) plug->setSongPlockArm(!(plug->songPlockArmed() && plug->songPlockPat() == ep), ep);
+            break;
+        case kLockClear:
+            if (!step) plug->editSong([&](mr_song_t* t) { mr_song_locks_clear(t, ep); });
+            break;
+        default: break;
+        }
+    }
+}
+
+void SongOverlayView::onMouseDownEvent(VSTGUI::MouseDownEvent& event)
+{
+    if (!isVisible()) return;
+    event.consumed = true; // modal: nothing underneath gets the click
+    if (!event.buttonState.isLeft()) return;
+    if (!layout().card.pointInside(event.mousePosition)) { // a click outside the card closes it
+        plug->setSongOverlayOpen(false);
+        return;
+    }
+    Hit h = hitAt(event.mousePosition);
+    if (h != kNone) act(h, 0, event.mousePosition, event.clickCount >= 2);
+    invalid();
+}
+
+void SongOverlayView::onMouseWheelEvent(VSTGUI::MouseWheelEvent& event)
+{
+    if (!isVisible()) return;
+    event.consumed = true;
+    double dy = event.deltaY != 0 ? event.deltaY : -event.deltaX;
+    if (dy == 0) return;
+    Hit h = hitAt(event.mousePosition);
+    if (h != kNone) act(h, dy > 0 ? 1 : -1, event.mousePosition, false);
+    invalid();
+}
+
+void SongOverlayView::onKeyboardEvent(VSTGUI::KeyboardEvent& event)
+{
+    if (!isVisible() || event.type != VSTGUI::EventType::KeyDown) return;
+    using VSTGUI::VirtualKey;
+    const mr_song_pat_t& pat = plug->songBank().pats[plug->uiSongEditPat];
+    int sel = plug->uiSongSelEv;
+    switch (event.virt) {
+    case VirtualKey::Escape: plug->setSongOverlayOpen(false); break;
+    case VirtualKey::Back:
+    case VirtualKey::Delete: act(kEvDel, 0, {}, false); break;
+    case VirtualKey::Left:
+        if (pat.event_count) plug->uiSongSelEv = std::max(0, sel < 0 ? 0 : sel - 1);
+        break;
+    case VirtualKey::Right:
+        if (pat.event_count) plug->uiSongSelEv = std::min((int)pat.event_count - 1, sel + 1);
+        break;
+    default: return;
+    }
+    event.consumed = true;
+    invalid();
+}
+
 // ---- PanelView ---------------------------------------------------------------------
 
 PanelView::PanelView(const VSTGUI::CRect& r, Plugin* p) : CView(r), plug(p)
@@ -2411,6 +3728,10 @@ VSTGUI::CRect PanelView::mixRect(int b) const
 
 void PanelView::mixPress(int b)
 {
+    if (b == kMixSong) { // the Song editor, over the panel
+        plug->setSongOverlayOpen(true);
+        return;
+    }
     if (b == kMixHold) {
         mr_panel_host_t h = plug->mixHost();
         mr_panel_hold_toggle(&h);
@@ -2549,13 +3870,27 @@ void PanelView::draw(VSTGUI::CDrawContext* ctx)
     // the chord being played, on odometer drums
     bool idle = !v.status[0] || std::strcmp(v.status, "-") == 0; // no chord: a dash on every drum
     th::drums(ctx, CRect(s.left, s.top + 108, s.right, s.top + 168), idle ? "----" : v.status, 4);
-    // the top-level buttons: SOLO / MUTE / HOLD on row 0; UNSOLO ALL / UNMUTE ALL on row 1
+    // the top-level buttons: SOLO / MUTE / HOLD on row 0; UNSOLO ALL / UNMUTE ALL / SONG on row 1
     // (RESOLO / REMUTE and a lamp when there's something to bring back)
     {
         mr_panel_host_t h = plug->mixHost();
         uint16_t masks[2] = {mr_panel_mix_mask(&h, true), mr_panel_mix_mask(&h, false)};
         for (int b = 0; b < kMixButtons; b++) {
             CRect br = mixRect(b);
+            if (b == kMixSong) { // lit while the song plays the parts (or records)
+                uint8_t mode = plug->songMode(), rec = plug->songRecState();
+                bool lit = mode != MR_SONG_OFF || rec != MR_SONG_REC_IDLE;
+                th::tile(ctx, br, lit, rec != MR_SONG_REC_IDLE ? t.rec : t.play, 6);
+                ctx->setFontColor(lit ? t.selectText : t.dim);
+                ctx->setFont(bold);
+                ctx->drawString("SONG", CRect(br.left, br.top + 8, br.right, br.top + 30), kCenterText);
+                ctx->setFont(small);
+                const char* sub = rec != MR_SONG_REC_IDLE ? "REC" : mode == MR_SONG_PATTERN ? "PATTERN"
+                                                                  : mode == MR_SONG_CHAIN   ? "CHAIN"
+                                                                                            : "OFF";
+                ctx->drawString(sub, CRect(br.left, br.top + 30, br.right, br.bottom - 8), kCenterText);
+                continue;
+            }
             if (b == kMixHold) {
                 bool lit = mr_panel_hold_get(&h);
                 th::tile(ctx, br, lit, t.accent, 6);
@@ -3262,8 +4597,8 @@ uint64_t PanelView::signature() const
     std::memset(&v, 0, sizeof v); // padding too: the hash reads every byte
     mr_panel_view(&panel, &v);
     mr_panel_host_t h = plug->mixHost();
-    uint16_t mix[5] = {mr_panel_mix_mask(&h, true), mr_panel_mix_mask(&h, false), plug->mixMemory[0], plug->mixMemory[1],
-                       (uint16_t)mr_panel_hold_get(&h)};
+    uint16_t mix[7] = {mr_panel_mix_mask(&h, true), mr_panel_mix_mask(&h, false), plug->mixMemory[0], plug->mixMemory[1],
+                       (uint16_t)mr_panel_hold_get(&h), plug->songMode(), plug->songRecState()};
     return th::hashOf(mix, th::hashOf(dragKnob, th::hashOf(v)));
 }
 

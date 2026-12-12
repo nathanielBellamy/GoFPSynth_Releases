@@ -146,6 +146,8 @@ static void scene_load_side(uint8_t side, uint8_t slot)
     mr_scene_mix_flush_side(&s_mix, side, flush_emit_cb, NULL);
     memset(&s_scratch, 0, sizeof s_scratch);
     app_default_config(&s_hal[side], &s_scratch.cfg);
+    s_scratch.cfg.clock_mode = CLOCK_FOLLOW;
+    s_scratch.cfg.clock_in_port = BOARD_PORT_IN;
     if (s_scenes[slot].used && s_scenes[slot].len > 0 &&
         mr_scene_from_sysex(&s_scratch, s_scenes[slot].syx, s_scenes[slot].len)) {
         s_scratch.memory = s_scenes[slot].memory;
@@ -156,6 +158,12 @@ static void scene_load_side(uint8_t side, uint8_t slot)
         for (uint8_t p = 0; p < CHORD_MAX_PARTS; p++) {
             app_set_pattern(&g_app[side], p, &s_scratch.patterns[p]);
         }
+    }
+    /* Keep both scenes locked to one transport across scene loads. */
+    g_app[side].transport = g_app[side ^ 1u].transport;
+    if (g_app[side].cfg.clock_mode == g_app[side ^ 1u].cfg.clock_mode &&
+        g_app[side].cfg.clock_in_port == g_app[side ^ 1u].cfg.clock_in_port) {
+        g_app[side].clock = g_app[side ^ 1u].clock;
     }
 }
 
@@ -199,6 +207,8 @@ static void leds_init(void)
 static void default_config(app_config_t *cfg)
 {
     app_default_config(&s_hal[0], cfg); /* port 0 IN -> all 16 Parts, chords on, ports 1-2 OUT */
+    cfg->clock_mode = CLOCK_FOLLOW;     /* follow external MIDI clock on port 0, pass it on */
+    cfg->clock_in_port = BOARD_PORT_IN;
     cfg->dest_count = 2;
     cfg->dest[0] = (app_dest_t){0, BOARD_PORT_OUT_1, 0, 0};
     cfg->dest[1] = (app_dest_t){1, BOARD_PORT_OUT_2, 1, 0};
@@ -229,6 +239,14 @@ static bool any_error(void)
 
 static void feed_byte(uint8_t b)
 {
+    /* Real-time messages (0xF8..0xFF: Clock, Start, Continue, Stop, ...) are legal anywhere,
+     * even mid-SysEx, and must reach both scenes immediately without touching SysEx state. */
+    if (midi_is_realtime(b)) {
+        app_feed(&g_app[0], BOARD_PORT_IN, b);
+        app_feed(&g_app[1], BOARD_PORT_IN, b);
+        return;
+    }
+
     /* Watch short 7-byte Scene slot selector SysEx: F0 7D 'M' 'R' 04 <slot> F7. */
     if (b == MIDI_SYSEX_START) {
         s_syx_watch = true;
@@ -322,6 +340,7 @@ int main(void)
     default_config(&cfg);
     app_init(&g_app[0], &s_hal[0], &cfg);
     app_init(&g_app[1], &s_hal[1], &cfg);
+    g_app[1].transport = g_app[0].transport; /* identical initial anchor_us */
     g_board.scene_a = 0;
     g_board.scene_b = 1;
     g_board.xfade = 0;

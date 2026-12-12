@@ -35,8 +35,6 @@ extern "C" {
 #include "gn_engine.h"
 }
 
-#define GN_VERSION_STR "0.2.0"
-
 namespace gn {
 
 using namespace gf;
@@ -1002,6 +1000,6 @@ static FUnknown* createInstance(void*) { return (IAudioProcessor*)new SynthPlugi
 BEGIN_FACTORY_DEF("GoFPSynth", "https://github.com/nathanielBellamy", "mailto:")
 
 DEF_CLASS2(INLINE_UID_FROM_FUID(gn::kUID), PClassInfo::kManyInstances, kVstAudioEffectClass, "Gnomerheim (GoFP)", 0,
-           Steinberg::Vst::PlugType::kInstrumentSynth, GN_VERSION_STR, kVstVersionString, gn::createInstance)
+           Steinberg::Vst::PlugType::kInstrumentSynth, GF_VERSION_STR, kVstVersionString, gn::createInstance)
 
 END_FACTORY

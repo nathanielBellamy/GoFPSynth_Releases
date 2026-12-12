@@ -22,6 +22,10 @@ typedef struct {
     int send_result; /* != 0: every send fails like this (-2 = full) */
     int sends;
     uint8_t sent[MAX_POSTS][3], sent_link[MAX_POSTS];
+    /* A song's 808 drum mutes (board.drum_mute) */
+    bool drums_on;
+    uint16_t drums_mask;
+    int drums_calls;
 } fake_fm1_t;
 
 static fake_fm1_t s_fake;
@@ -56,12 +60,20 @@ static int fake_send(void *ctx, uint8_t link, const uint8_t *msg, uint8_t len)
 
 static unsigned fake_ready(void *ctx) { return ((fake_fm1_t *)ctx)->ready; }
 
+static void fake_drums(void *ctx, bool on, uint16_t mask)
+{
+    fake_fm1_t *k = ctx;
+    k->drums_on = on;
+    k->drums_mask = mask;
+    k->drums_calls++;
+}
+
 static void setup(const app_config_t *cfg)
 {
     memset(&s_fake, 0, sizeof s_fake);
     s_fake.now_us = 1000;
     s_fake.ready = 1u << MR_FM1_SRC_USB | 1u << MR_FM1_SRC_BLE;
-    mr_fm1_board_t b = {&s_fake, fake_now, fake_post, fake_send, fake_ready};
+    mr_fm1_board_t b = {&s_fake, fake_now, fake_post, fake_send, fake_ready, fake_drums};
     mr_fm1_init(&s_f, &b, cfg);
 }
 
@@ -106,7 +118,7 @@ static int max_poly(uint8_t ch)
 static void test_fm1_keys_play_the_ensemble(void)
 {
     setup(NULL);
-    key(0x92, 60, 100); /* any channel: C -> Casio major across the 7 synth voices */
+    key(0x92, 60, 100); /* any channel: C -> Casio major across the 6 conducted voices */
     run_ms(1000);
     CHECK_EQ(ons(0, -1, 0), 1);       /* V1 bass 1: one held root */
     CHECK_EQ(ons(0, 36, 0), 1);       /* C2, inside E1..D#3 */
@@ -114,12 +126,12 @@ static void test_fm1_keys_play_the_ensemble(void)
     CHECK_EQ(max_poly(1), 1);
     CHECK_EQ(ons(2, -1, 0), 3);       /* V3 pad 1: C E G held */
     CHECK_EQ(ons(3, -1, 0), 2);       /* V4 pad 2: E G, strummed; again after a second */
-    CHECK_EQ(ons(4, -1, 0), 8);       /* V5 lead 1: 1/16 arp */
+    CHECK_EQ(ons(4, -1, 0), 8);       /* V5 arp lead: 1/16 arp */
     CHECK_EQ(max_poly(4), 1);
-    CHECK(ons(5, -1, 0) >= 4);        /* V6 lead 2: lead 1's echo, a dotted 1/8 later */
-    CHECK_EQ(ons(6, -1, 0), 4);       /* V7 pluck 1: 1/8 shell arp down */
-    /* Track 8 (channel 10 / index 9) is the dedicated 808 drum machine: midi-ranger never sends synth notes there. */
-    for (uint8_t ch = 7; ch < 16; ch++) CHECK_EQ(ons(ch, -1, 0), 0);
+    CHECK_EQ(ons(5, -1, 0), 4);       /* V6 pluck: 1/8 shell arp down */
+    /* Voice 7 is the Solo voice (the keys play it while a song plays); track 8 (channel 10)
+     * the 808 drum machine: midi-ranger's parts send nothing there. */
+    for (uint8_t ch = 6; ch < 16; ch++) CHECK_EQ(ons(ch, -1, 0), 0);
     int most = 0;
     for (uint8_t ch = 0; ch < 16; ch++) most += max_poly(ch);
     CHECK(most <= 13); /* the synth voice budget: well under the FM-1's ~20 */
@@ -257,6 +269,7 @@ static void test_fm1_settings_sysex(void)
         run_ms(1);
     }
     CHECK_EQ(app_config(&s_f.app)->tempo_us_per_quarter, 400000);
+    CHECK_EQ(app_transport(&s_f.app)->us_per_quarter, 400000);
     CHECK_EQ(app_config(&s_f.app)->dest[3].channel, 3); /* the destinations came along */
 }
 
@@ -324,34 +337,6 @@ static void test_fm1_bypass(void)
     CHECK_EQ(mr_fm1_param_get(&s_f, id), 1);
 }
 
-static void test_fm1_conductor_track(void)
-{
-    setup(NULL);
-    /* FM1 Open's sequencer plays a C on the conductor track (audio interrupt). */
-    CHECK(mr_fm1_seq_note(&s_f, 60, 100));
-    CHECK_EQ(s_fake.n, 0); /* queued until the control task polls */
-    run_ms(50);
-    CHECK_EQ(ons(2, -1, 0), 3); /* pad 1: C E G */
-    CHECK_EQ(ons(0, 36, 0), 1);
-    /* The track resets (Stop): everything it held is released. */
-    CHECK(mr_fm1_seq_note(&s_f, MR_FM1_SEQ_RELEASE, 0));
-    run_ms(50);
-    for (int b = 0; b < 16; b++) CHECK_EQ(s_f.seq_held[b], 0);
-    int at = s_fake.n;
-    run_ms(500);
-    CHECK_EQ(ons(2, -1, at), 0); /* nothing new: the chord is gone */
-    /* A full queue is counted, not overwritten. */
-    for (int i = 0; i < (int)MR_FM1_SEQ_QUEUE + 3; i++) mr_fm1_seq_note(&s_f, 60, 0);
-    CHECK_EQ(s_f.stats.seq_full, 3);
-    /* Bypassed: the conductor track's notes are dropped. */
-    run_ms(1);
-    mr_fm1_set_bypass(&s_f, true);
-    mr_fm1_seq_note(&s_f, 64, 100);
-    s_fake.n = 0;
-    run_ms(100);
-    CHECK_EQ(s_fake.n, 0);
-}
-
 static void test_fm1_panel_params(void)
 {
     setup(NULL);
@@ -359,12 +344,13 @@ static void test_fm1_panel_params(void)
     CHECK_EQ(mr_fm1_param_get(&s_f, edit->id), 0);
     mr_fm1_param_set(&s_f, edit->id, 15);
     CHECK_EQ(mr_fm1_param_get(&s_f, edit->id), 15); /* 16 parts, 8 tracks */
-    /* Parts 1..7 -> Synth Voices 1..7 (channels 0..6); Track 8 (ch 10) is dedicated to drums. */
+    /* Parts 1..6 -> Synth Voices 1..6 (channels 0..5); Voice 7 is the Solo voice, Track 8
+     * (ch 10) the drums. */
     const app_config_t *c = app_config(&s_f.app);
-    CHECK_EQ(c->dest_count, MR_FM1_SYNTH_VOICES);
-    CHECK_EQ(c->dest[6].part, 6);
-    CHECK_EQ(c->dest[6].port, MR_FM1_PORT_INTERNAL);
-    CHECK_EQ(c->dest[6].channel, 6);
+    CHECK_EQ(c->dest_count, MR_FM1_PARTS);
+    CHECK_EQ(c->dest[5].part, 5);
+    CHECK_EQ(c->dest[5].port, MR_FM1_PORT_INTERNAL);
+    CHECK_EQ(c->dest[5].channel, 5);
     mr_fm1_param_set(&s_f, oct->id + 2, 4); /* part 3 octave: index 4 = +1 */
     CHECK_EQ(app_config(&s_f.app)->chord.parts[2].octave, 1);
     CHECK_EQ(mr_fm1_param_get(&s_f, oct->id + 2), 4);
@@ -407,9 +393,9 @@ static void test_fm1_outboard_ports(void)
     mr_fm1_dest_octave(&s_f, MR_FM1_BASS_1, MR_FM1_PORT_USB, 2, 1);
     mr_fm1_dest_octave(&s_f, MR_FM1_BASS_1, MR_FM1_PORT_BLE, 2, 1); /* not there: nothing */
     const app_config_t *c = app_config(&s_f.app);
-    CHECK_EQ(c->dest_count, MR_FM1_SYNTH_VOICES + 1);
-    CHECK_EQ(c->dest[MR_FM1_SYNTH_VOICES].port, MR_FM1_PORT_USB);
-    CHECK_EQ(c->dest[MR_FM1_SYNTH_VOICES].octave, 1);
+    CHECK_EQ(c->dest_count, MR_FM1_PARTS + 1);
+    CHECK_EQ(c->dest[MR_FM1_PARTS].port, MR_FM1_PORT_USB);
+    CHECK_EQ(c->dest[MR_FM1_PARTS].octave, 1);
     key(0x90, 60, 100);
     run_ms(50);
     CHECK_EQ(ons(0, 36, 0), 1);                       /* Internal, track 1: C2 */
@@ -465,13 +451,13 @@ static void test_fm1_outboard_ports(void)
     key(0x80, 64, 0);
     run_ms(50);
 
-    /* Toggling it off again leaves the 7 synth voice defaults. */
+    /* Toggling it off again leaves the 6 conducted-voice defaults. */
     mr_fm1_dest_toggle(&s_f, MR_FM1_BASS_1, MR_FM1_PORT_USB, 2);
-    CHECK_EQ(app_config(&s_f.app)->dest_count, MR_FM1_SYNTH_VOICES);
+    CHECK_EQ(app_config(&s_f.app)->dest_count, MR_FM1_PARTS);
 
     /* No MIDI out on the board: USB / BLE destinations are just silent. */
     memset(&s_fake, 0, sizeof s_fake);
-    mr_fm1_board_t b = {&s_fake, fake_now, fake_post, NULL, NULL};
+    mr_fm1_board_t b = {&s_fake, fake_now, fake_post, NULL, NULL, NULL};
     mr_fm1_init(&s_f, &b, NULL);
     mr_fm1_dest_toggle(&s_f, MR_FM1_BASS_1, MR_FM1_PORT_BLE, 0);
     key(0x90, 60, 100);
@@ -480,11 +466,167 @@ static void test_fm1_outboard_ports(void)
     CHECK_EQ(s_fake.sends, 0);
 }
 
+/* ---- Song (plan/05) ---- */
+
+/* Pattern `pat`: one chord (`root` major) over its whole 4 bars. */
+static void song_chord(uint8_t pat, uint8_t root)
+{
+    mr_song_event_t ev = {0, (uint16_t)(4u * MR_SONG_BAR_TICKS), root, 100, 0, 3, {4, 7, 0}, 0};
+    CHECK_EQ(mr_song_pat_add_event(&s_f.song, pat, &ev), 0);
+}
+
+static void song_play(void)
+{
+    uint8_t start = 0xFA;
+    mr_song_set_mode(&s_f.song, MR_SONG_PATTERN);
+    mr_song_select_pat(&s_f.song, 0);
+    CHECK(!mr_fm1_key(&s_f, &start, 1));
+}
+
+static void test_fm1_song_solo_voice(void)
+{
+    setup(NULL);
+    CHECK_EQ(s_f.song.bank.solo_port, MR_FM1_PORT_INTERNAL);
+    CHECK_EQ(s_f.song.bank.solo_ch, MR_FM1_SOLO_TRACK);
+    song_chord(0, 60);
+    key(0x90, 62, 100); /* held into the song: D major from the conductor */
+    run_ms(20);
+    CHECK_EQ(ons(2, 62, 0), 1);
+    song_play();
+    run_ms(100);
+    /* The song plays the parts (C major), no keys needed; the held D was let go. */
+    CHECK_EQ(ons(0, 36, 0), 1);
+    CHECK_EQ(ons(2, 60, 0), 1);
+    CHECK(mr_song_is_solo_active(&s_f.song));
+    for (int i = 0; i < 16; i++) CHECK_EQ(s_f.in_held[0][i], 0);
+    /* Keys play the Solo voice (Voice 7, channel 7) as they are, whatever their channel. */
+    int at = s_fake.n;
+    key(0x93, 72, 90);
+    run_ms(5);
+    CHECK_EQ(ons(MR_FM1_SOLO_TRACK, 72, at), 1);
+    CHECK_EQ(s_fake.msg[at][2], 90);
+    CHECK_EQ(ons(2, -1, at), 0); /* the parts don't follow the key */
+    key(0xB3, 1, 64);            /* controllers too */
+    CHECK_EQ(s_fake.msg[s_fake.n - 1][0], 0xB0 | MR_FM1_SOLO_TRACK);
+    key(0x90, 74, 90);
+    /* The song stops (mode Off) with keys down: the solo notes end, the keys conduct again. */
+    mr_song_set_mode(&s_f.song, MR_SONG_OFF);
+    at = s_fake.n;
+    run_ms(5);
+    CHECK(!mr_song_is_solo_active(&s_f.song));
+    int offs = 0;
+    for (int i = at; i < s_fake.n; i++)
+        if (s_fake.msg[i][0] == (0x80 | MR_FM1_SOLO_TRACK)) offs++;
+    CHECK_EQ(offs, 2);
+    for (int i = 0; i < 16; i++) CHECK_EQ(s_f.solo_held[i], 0);
+    at = s_fake.n;
+    key(0x90, 67, 100);
+    run_ms(20);
+    CHECK_EQ(ons(2, 67, at), 1);
+    CHECK_EQ(ons(MR_FM1_SOLO_TRACK, -1, at), 0);
+    key(0x80, 67, 0);
+
+    /* Panic stops the song (it starts over with the transport) and forgets the solo. */
+    song_play();
+    run_ms(10);
+    key(0x90, 72, 90);
+    mr_fm1_panic(&s_f);
+    CHECK(!s_f.solo_active);
+    for (int i = 0; i < 16; i++) CHECK_EQ(s_f.solo_held[i], 0);
+
+    /* Bypass turns the song off. */
+    song_play();
+    run_ms(10);
+    mr_fm1_set_bypass(&s_f, true);
+    run_ms(10);
+    CHECK_EQ(s_f.song.mode, MR_SONG_OFF);
+    CHECK(!mr_song_is_solo_active(&s_f.song));
+    CHECK_EQ(s_f.stats.post_failed, 0);
+}
+
+static void test_fm1_song_locks(void)
+{
+    setup(NULL);
+    const param_desc_t *oct = param_by_key("part.octave");
+    uint16_t id = (uint16_t)(oct->id + MR_FM1_PAD_1);
+    uint8_t base = mr_fm1_param_get(&s_f, id);
+    song_chord(0, 60);
+    mr_song_lock_drum_mute(&s_f.song, 0, true, 0x005);
+    /* Live P-lock armed on pattern 1: the knob writes a lock, the Base Rig stays. */
+    mr_song_plock_arm(&s_f.song, true, 0);
+    mr_fm1_param_set(&s_f, id, (uint8_t)(base + 1));
+    CHECK_EQ(app_get_param(&s_f.app, id), base);
+    CHECK_EQ(mr_fm1_param_get(&s_f, id), base + 1); /* what the knob turns */
+    mr_fm1_param_set(&s_f, id, (uint8_t)(mr_fm1_param_get(&s_f, id) + 1));
+    CHECK_EQ(s_f.song.bank.pats[0].locks[0].value, base + 2);
+    mr_song_plock_arm(&s_f.song, false, 0);
+    /* Playing: the lock is on the engine and the drums are muted; saving keeps the base. */
+    song_play();
+    run_ms(10);
+    CHECK_EQ(app_get_param(&s_f.app, id), base + 2);
+    CHECK(s_fake.drums_on);
+    CHECK_EQ(s_fake.drums_mask, 0x005);
+    static app_config_t saved;
+    mr_fm1_base_config(&s_f, &saved);
+    uint8_t inst = 0;
+    const param_desc_t *d = param_find(id, &inst); /* sets inst: before param_get reads it */
+    CHECK_EQ(param_get(d, &saved, inst), base);
+    /* Editing the Base Rig while locked: the lock stays audible, the base moves. */
+    mr_fm1_param_set(&s_f, id, (uint8_t)(base - 1));
+    run_ms(5);
+    CHECK_EQ(app_get_param(&s_f.app, id), base + 2);
+    mr_fm1_base_config(&s_f, &saved);
+    CHECK_EQ(param_get(d, &saved, inst), base - 1);
+    /* Loading settings re-sends the locks on top. */
+    mr_fm1_apply_settings(&s_f, &saved);
+    run_ms(5);
+    CHECK_EQ(app_get_param(&s_f.app, id), base + 2);
+    /* Stopping puts the base back and the mixer's drum mutes. */
+    mr_song_set_mode(&s_f.song, MR_SONG_OFF);
+    run_ms(5);
+    CHECK_EQ(app_get_param(&s_f.app, id), base - 1);
+    CHECK(!s_fake.drums_on);
+    /* UI-driven edits never record a lock. */
+    mr_song_plock_arm(&s_f.song, true, 1);
+    mr_fm1_param_set_base(&s_f, id, base);
+    CHECK_EQ(s_f.song.bank.pats[1].lock_count, 0);
+    CHECK_EQ(app_get_param(&s_f.app, id), base);
+    CHECK(s_f.song.plock_armed);
+}
+
+static void test_fm1_song_sysex_ignored(void)
+{
+    static mr_song_bank_t bank;
+    static uint8_t dump[MR_SONG_SYSEX_DUMP_MAX];
+    setup(NULL); /* build it with the song's own editor, then start over */
+    song_chord(0, 60);
+    song_chord(3, 65);
+    mr_song_chain_add(&s_f.song, 0, 2);
+    mr_song_chain_add(&s_f.song, 3, 1);
+    bank = s_f.song.bank;
+    size_t n = mr_song_to_sysex(&bank, dump, sizeof dump);
+    CHECK(n > 0);
+    setup(NULL);
+    CHECK_EQ(s_f.song.bank.chain_len, 0);
+    for (size_t i = 0; i < n;) {
+        size_t j = i;
+        while (dump[j] != 0xF7) j++;
+        CHECK(j + 1 - i <= MR_FM1_SYSEX_MAX);
+        CHECK(mr_fm1_sysex(&s_f, dump + i, j + 1 - i));
+        run_ms(1);
+        i = j + 1;
+    }
+    /* Songs are made on the FM-1 only (flash): song SysEx is taken and dropped. */
+    CHECK_EQ(s_f.song.bank.chain_len, 0);
+    CHECK_EQ(s_f.song.bank.pats[3].event_count, 0);
+    CHECK_EQ(s_f.stats.sysex_busy, 0);
+    CHECK_EQ(s_fake.n, 0); /* nothing reached the core */
+}
+
 void run_fm1_tests(void)
 {
     RUN_TEST(test_fm1_outboard_ports);
     RUN_TEST(test_fm1_bypass);
-    RUN_TEST(test_fm1_conductor_track);
     RUN_TEST(test_fm1_panel_params);
     RUN_TEST(test_fm1_keys_play_the_ensemble);
     RUN_TEST(test_fm1_play_runs_the_drums);
@@ -493,4 +635,7 @@ void run_fm1_tests(void)
     RUN_TEST(test_fm1_rejects_malformed);
     RUN_TEST(test_fm1_settings_sysex);
     RUN_TEST(test_fm1_all_notes_off);
+    RUN_TEST(test_fm1_song_solo_voice);
+    RUN_TEST(test_fm1_song_locks);
+    RUN_TEST(test_fm1_song_sysex_ignored);
 }

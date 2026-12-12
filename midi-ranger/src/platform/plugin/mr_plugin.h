@@ -200,4 +200,15 @@ void mr_plugin_board_config(app_config_t *cfg, const uint8_t *values, size_t n, 
 /* How many notes are currently sounding (all outputs and channels). For tests and meters. */
 uint32_t mr_plugin_sounding_count(const mr_plugin_t *p);
 
+/* Helpers for wrappers (mr_scene_plugin) that drive mr_song_t sample-accurately across slices:
+ * sync host transport before ticking the song, and bind an output buffer so song harmony /
+ * P-lock transitions emit directly into it at `offset` with full note tracking. */
+void mr_plugin_sync_transport(mr_plugin_t *p);
+/* Everything process() applies at a block's start (transport, panic flush, part / ensemble /
+ * destination edits): with the output bound, before anything else runs in the block. */
+void mr_plugin_apply_pending(mr_plugin_t *p);
+void mr_plugin_bind_out(mr_plugin_t *p, uint32_t offset, mr_plugin_event_t *out, uint32_t count, uint32_t max_out);
+uint32_t mr_plugin_unbind_out(mr_plugin_t *p);
+uint32_t mr_plugin_now_us(const mr_plugin_t *p);
+
 #endif /* MR_PLUGIN_H */

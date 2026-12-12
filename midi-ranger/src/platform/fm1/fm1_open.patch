@@ -1,6 +1,5 @@
-diff -ru a/app/fm_factory.c b/app/fm_factory.c
---- a/app/fm_factory.c	2026-12-03 21:55:50
-+++ b/app/fm_factory.c	2026-12-03 21:55:50
+--- a/app/fm_factory.c
++++ b/app/fm_factory.c
 @@ -4,7 +4,10 @@
  
  /* Expand once during startup, before the audio owners are running. MIDI
@@ -29,9 +28,8 @@ diff -ru a/app/fm_factory.c b/app/fm_factory.c
 + * -Oz that sdk/Build.ps1 gives this file (its list of control files is fixed; flash budget,
 + * plan/03). stage.sh writes unity.inc and copies the sources in as *.c.inc. */
 +#include "midi_ranger/unity.inc"
-diff -ru a/app/midi_router.c b/app/midi_router.c
---- a/app/midi_router.c	2026-12-03 21:55:50
-+++ b/app/midi_router.c	2026-12-03 21:55:50
+--- a/app/midi_router.c
++++ b/app/midi_router.c
 @@ -1,6 +1,7 @@
  /* SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception */
  #include "instrument.h"
@@ -40,21 +38,7 @@ diff -ru a/app/midi_router.c b/app/midi_router.c
  #include <string.h>
  #ifdef FM1_HOST_TEST
  #include <stdatomic.h>
-@@ -123,11 +124,12 @@
- FM1_AUDIO_CODE void groove_midi_note(unsigned track, unsigned note, unsigned velocity)
- {
-     if (!groove_midi_mode(track)) return;
-+    if (mr_fm1_glue_seq_note(track, note, velocity)) return; /* midi-ranger: the conductor track */
-     unsigned ch = (config.channel[track >> 1] >> (4U * (track & 1U))) & 15U;
-     enqueue(track & 1U, track, config.flags & 7U, (velocity ? 0x90U : 0x80U) | ch, note, velocity);
- }
- FM1_AUDIO_CODE void groove_midi_track_reset(unsigned track)
--{ enqueue(track & 1U, track, config.flags & 7U, 0xf6, 0, 0); }
-+{ mr_fm1_glue_seq_reset(track); enqueue(track & 1U, track, config.flags & 7U, 0xf6, 0, 0); }
- FM1_AUDIO_CODE void groove_midi_transport(unsigned owner, uint8_t status)
- {
-     if (owner || !(config.flags & CLOCK_OUT) || groove_clock_mode()) return;
-@@ -219,6 +221,7 @@
+@@ -219,6 +220,7 @@
  }
  void groove_midi_poll(void)
  {
@@ -62,7 +46,7 @@ diff -ru a/app/midi_router.c b/app/midi_router.c
      unsigned ready = fm1_midi_ready_ports();
      for (unsigned p = 0; p < 3; ++p) {
          if ((ready_seen & ~ready) & (1U << p)) recover(p);
-@@ -272,8 +275,14 @@
+@@ -272,8 +274,14 @@
          if (!found) break;
      }
  }
@@ -77,7 +61,7 @@ diff -ru a/app/midi_router.c b/app/midi_router.c
      if (!m || !n || n > 3 || m[0] < 0x80 || (n > 1 && m[1] >= 128) || (n > 2 && m[2] >= 128)) return -1;
      if (m[0] >= 0xf0) {
          if (m[0] == 0xff) groove_midi_panic();
-@@ -319,6 +328,7 @@
+@@ -319,6 +327,7 @@
  void fm1_app_midi_received(unsigned source, const uint8_t *m, size_t n)
  {
      if (source >= 3 || !m || !n || n > 3) return;
@@ -85,8 +69,8 @@ diff -ru a/app/midi_router.c b/app/midi_router.c
      unsigned clock = m[0] == 0xf8 || m[0] == 0xfa || m[0] == 0xfb || m[0] == 0xfc || m[0] == 0xf2;
      if (clock && !groove_midi_clock_accept(source, m[0])) return;
      (void)fm1_midi_post(m, n);
---- a/app/presets.c	2026-12-04 15:10:07
-+++ b/app/presets.c	2026-12-04 15:10:07
+--- a/app/presets.c
++++ b/app/presets.c
 @@ -11,8 +11,12 @@
   * Notes are MIDI pitches; masks read from bit 0 (the first sixteenth note).
   * Unused tracks stay empty, muted, and use the small PSG engine. */
@@ -237,9 +221,9 @@ diff -ru a/app/midi_router.c b/app/midi_router.c
 +#endif
      p->data[209] = v->sends;
  }
-+/* midi-ranger: factory project 1 is the conductor's ensemble. Tracks 1..7 are
-+ * dedicated synth voices (2 bass, 2 pad, 2 lead, 1 pluck); Track 8 (ch 10) is
-+ * the dedicated 11-voice 808 drum machine with a default 16-step beat. */
++/* midi-ranger: factory project 1 is the conductor's ensemble. Tracks 1..6 are
++ * conducted (2 bass, 2 pad, arp lead, pluck), Track 7 the Live Solo lead; Track 8
++ * (ch 10) is the 11-voice 808 drum machine with a default 16-step beat. */
 +static const char midi_ranger_name[] = "MIDI RANGER";
 +static int midi_ranger_build(struct groove_project *p)
 +{
@@ -248,9 +232,9 @@ diff -ru a/app/midi_router.c b/app/midi_router.c
 +        {GROOVE_303, BASS, 0, 40, 0},
 +        {GROOVE_DX7, PAD, WARM_PAD, 76, 5},
 +        {GROOVE_DX7, PAD, STRINGS, 68, 6},
-+        {GROOVE_DX7, LEAD, SOFT_LEAD, 80, 3 + 16 * 2},
 +        {GROOVE_DX7, LEAD, BELL, 72, 4 + 16 * 4},
 +        {GROOVE_PLUCK, ARP, 0, 76, 3 + 16 * 2},
++        {GROOVE_DX7, LEAD, SOFT_LEAD, 80, 3 + 16 * 2},
 +        {GROOVE_808, BEAT, 0, 88, 0}
 +    };
 +    memset(p, 0, sizeof *p);
@@ -301,29 +285,340 @@ diff -ru a/app/midi_router.c b/app/midi_router.c
      return groove_project_valid(p) ? 0 : GROOVE_PROJECT_INVALID;
 +#endif
  }
-diff -ru a/app/project.c b/app/project.c
---- a/app/project.c	2026-12-03 21:55:50
-+++ b/app/project.c	2026-12-03 21:56:49
-@@ -811,9 +811,13 @@
+--- a/app/project.c
++++ b/app/project.c
+@@ -4,6 +4,7 @@
+  * defer edit checkpoints until allocation succeeds; reject tuned saves that
+  * overlap a legacy sample bank before changing Flash. */
+ #include "instrument.h"
++#include "midi_ranger/mr_fm1_glue.h" /* midi-ranger */
+ #include "tuning_hook.h"
+ #include "fm_patch.h"
+ #include <stddef.h>
+@@ -36,7 +37,9 @@
+ static uint32_t settings_changed;
+ static uint32_t project_revision;
+ static int settings_result;
++#ifdef MR_TUNING_AND_SESSION
+ static unsigned session_dirty, session_pending;
++#endif
+ static int recover_staging(void);
+ /* Older SDKs retain their checkpoint/apply path; current engines defer the
+  * checkpoint until every required voice allocation has succeeded. */
+@@ -69,12 +72,18 @@
+ static uint32_t checksum(void)
+ {
+     uint32_t crc = groove_crc32(~0U, &record.header, offsetof(struct header, crc));
++#ifdef MR_TUNING_AND_SESSION
+     unsigned current = record.header.magic == PROJECT_MAGIC || record.header.magic == SETTINGS_MAGIC;
+     crc = groove_crc32(crc, &record.settings, current ? sizeof record.settings : 4);
+     if (record.header.magic == PROJECT_MAGIC || record.header.magic == V5_PROJECT_MAGIC)
+         crc = groove_crc32(crc, &record.project, sizeof record.project);
+     else if (record.header.magic == LEGACY_PROJECT_MAGIC)
+         crc = groove_crc32(crc, &record.project, GROOVE_PROJECT_LEGACY_BYTES);
++#else
++    crc = groove_crc32(crc, &record.settings, sizeof record.settings);
++    if (record.header.magic == PROJECT_MAGIC)
++        crc = groove_crc32(crc, &record.project, sizeof record.project);
++#endif
+     return ~crc;
+ }
+ static int read_sector(unsigned sector)
+@@ -84,6 +93,7 @@
+     if (r)
+         return r;
+     const struct header *h = &record.header;
++#ifdef MR_TUNING_AND_SESSION
+     unsigned legacy = h->magic == LEGACY_PROJECT_MAGIC || h->magic == LEGACY_SETTINGS_MAGIC;
+     unsigned v5 = h->magic == V5_PROJECT_MAGIC || h->magic == V5_SETTINGS_MAGIC;
+     unsigned project = h->magic == PROJECT_MAGIC || h->magic == LEGACY_PROJECT_MAGIC || h->magic == V5_PROJECT_MAGIC;
+@@ -98,6 +108,19 @@
+     if (!r)
+         r = fm1_flash_read(address + sizeof record.header + bytes,
+                            &record.settings, legacy || v5 ? 4 : sizeof record.settings);
++#else
++    unsigned project = h->magic == PROJECT_MAGIC;
++    if ((!project && h->magic != SETTINGS_MAGIC) || h->commit ||
++        h->target >= GROOVE_PROJECT_SLOTS ||
++        (sector != STAGING_SECTOR && h->target != sector) ||
++        (!project && h->target != SETTINGS_SECTOR))
++        return GROOVE_PROJECT_EMPTY;
++    if (project)
++        r = fm1_flash_read(address + sizeof record.header, &record.project, sizeof record.project);
++    if (!r)
++        r = fm1_flash_read(address + sizeof record.header + sizeof record.project,
++                           &record.settings, sizeof record.settings);
++#endif
+     if (r)
+         return r;
+     const struct settings *s = &record.settings;
+@@ -105,26 +128,33 @@
+         s->slot >= GROOVE_PROJECT_SLOTS || (s->radio_off & ~GROOVE_RADIO_ALL) ||
+         (h->target != SETTINGS_SECTOR && (s->role || s->clock || s->slot || s->radio_off)))
+         return GROOVE_PROJECT_EMPTY;
++#ifdef MR_TUNING_AND_SESSION
+     if (legacy || v5) {
+         if (h->target == SETTINGS_SECTOR) groove_midi_defaults(&record.settings.midi);
+         else memset(&record.settings.midi, 0, sizeof record.settings.midi);
+-    } else if (!groove_midi_config_valid(&s->midi)) return GROOVE_PROJECT_EMPTY;
++    } else
++#endif
++    if (!groove_midi_config_valid(&s->midi)) return GROOVE_PROJECT_EMPTY;
+     if (h->target != SETTINGS_SECTOR) {
+         static const struct groove_midi_config zero;
+         if (memcmp(&s->midi, &zero, sizeof zero)) return GROOVE_PROJECT_EMPTY;
+     }
++#ifdef MR_TUNING_AND_SESSION
+     if (project && legacy) {
+         if (record.project.sequence.version != 3) return GROOVE_PROJECT_EMPTY;
+         record.project.sequence.version = 4;
+         groove_project_arp_defaults(&record.project);
+     }
++#endif
+     if (project && !groove_project_valid(&record.project)) return GROOVE_PROJECT_EMPTY;
++#ifdef MR_TUNING_AND_SESSION
+     /* Verify the old CRC before migration. Normalize only in RAM; the next
+      * explicit save/settings write uses the new record and staging protocol. */
+     if (legacy || v5) {
+         record.header.magic = project ? PROJECT_MAGIC : SETTINGS_MAGIC;
+         record.header.crc = checksum();
+     }
++#endif
+     return 0;
+ }
+ static int latest(unsigned target, unsigned *sector, uint32_t *generation)
+@@ -156,12 +186,15 @@
+  * excluding device settings and the record generation they also change.
+  * Replacements commit in the shared staging sector before erasing this one. */
+ enum { TUNING_MAGIC = 0x54314d46U, TUNING_VERSION = 2, SAMPLE_BANK_MAGIC = 0x53314d46U };
++struct tuning_block { uint32_t magic; struct groove_tuning t[GROOVE_TRACKS]; uint32_t crc; };
++static uint32_t block_crc(const struct tuning_block *b)
++{ return ~groove_crc32(~0U, b, offsetof(struct tuning_block, crc)); }
++#ifdef MR_TUNING_AND_SESSION /* midi-ranger: no microtonal tuning / track-role flash sector (flash budget) */
+ struct tuning_entry { uint32_t key; struct groove_tuning t[GROOVE_TRACKS]; uint32_t crc; };
+ /* Optional tail leaves every existing tuning entry at its original offset. */
+ enum { SESSION_MAGIC = 0x31534d46U };
+ struct session_settings { uint32_t magic; uint8_t role[8], channel[8]; uint32_t crc; };
+ struct tuning_sector { uint32_t magic, version; struct tuning_entry entry[GROOVE_PROJECT_SLOTS]; struct session_settings session; };
+-struct tuning_block { uint32_t magic; struct groove_tuning t[GROOVE_TRACKS]; uint32_t crc; };
+ _Static_assert(sizeof(struct groove_tuning) == 24, "tuning table layout");
+ _Static_assert(sizeof(struct tuning_entry) == 200, "tuning entry layout");
+ _Static_assert(sizeof(struct tuning_block) == GROOVE_TUNING_BLOCK_BYTES, "tuning block layout");
+@@ -257,8 +290,6 @@
+     uint32_t crc = groove_crc32(~0U, &record.header.target, sizeof record.header.target);
+     return ~groove_crc32(crc, &record.project, sizeof record.project);
+ }
+-static uint32_t block_crc(const struct tuning_block *b)
+-{ return ~groove_crc32(~0U, b, offsetof(struct tuning_block, crc)); }
+ static int tuning_tables_valid(const struct groove_tuning *t)
+ {
+     for (unsigned i = 0; i < GROOVE_TRACKS; ++i)
+@@ -423,6 +454,7 @@
+         memcpy(tables, e.t, sizeof e.t);
+     return 0;
+ }
++#endif /* MR_TUNING_AND_SESSION */
+ /* record holds a validated payload. Commit follows the complete header/body. */
+ static int program_record(unsigned sector)
+ {
+@@ -451,7 +483,9 @@
+     if (fm1_flash_size() < USER_BYTES)
+         return FM1_FLASH_UNAVAILABLE;
+     int r = groove_fm_library_recover();
++#ifdef MR_TUNING_AND_SESSION
+     if (!r) r = tuning_recover();
++#endif
+     if (r) return r;
+     r = read_sector(STAGING_SECTOR);
+     if (r)
+@@ -544,11 +578,15 @@
+ {
+     if (slot >= GROOVE_PROJECT_SLOTS)
+         return GROOVE_PROJECT_INVALID;
++#ifdef MR_TUNING_AND_SESSION
+     int r = tuning_can_save();
+     if (!r)
+         r = tuning_upgrade();
+     if (!r)
+         r = recover_staging();
++#else
++    int r = recover_staging();
++#endif
+     if (r)
+         return r;
+     unsigned sector = slot;
+@@ -568,11 +606,13 @@
+         r = write_record(slot, generation, saved);
+     if (!r) {
+         ++project_revision;
++#ifdef MR_TUNING_AND_SESSION
+         r = tuning_save(slot);
+         if (r) {
+             groove_project_touch();
+             return r;
+         }
++#endif
+         if (settings.slot != slot) {
+             settings.slot = (uint8_t)slot;
+             settings_mark();
+@@ -591,16 +631,20 @@
+     int r = latest(sector, &sector, &generation);
+     if (!r)
+         r = read_project(sector);
++#ifdef MR_TUNING_AND_SESSION
+     uint32_t key[3] = {record.header.generation, record.header.crc, 0};
+     struct groove_tuning tables[GROOVE_TRACKS];
+     if (!r && groove_tuning_apply) {
+         key[2] = project_tuning_key();
+         r = tuning_read(slot, key, tables);
+     }
++#endif
+     if (!r) {
+         r = apply_edit(&record.project, 0x82000U + slot);
++#ifdef MR_TUNING_AND_SESSION
+         if (!r && groove_tuning_apply)
+             (void)groove_arrangement_tuning_apply(tables);
++#endif
+     }
+     if (!r && settings.slot != slot) {
+         settings.slot = (uint8_t)slot;
+@@ -615,6 +659,7 @@
+ int groove_project_import(const uint8_t *bytes, unsigned length)
+ {
+     /* Optional trailing tuning block; without it the tables become zero. */
++#ifdef MR_TUNING_AND_SESSION
+     unsigned tuned = length == GROOVE_PROJECT_TUNED_BYTES;
+     struct tuning_block block;
+     if (tuned) {
+@@ -626,6 +671,9 @@
+             return GROOVE_PROJECT_INVALID;
+         length = GROOVE_PROJECT_BYTES;
+     }
++#else
++    if (length == GROOVE_PROJECT_TUNED_BYTES) length = GROOVE_PROJECT_BYTES;
++#endif
+     if (!bytes || (length != sizeof record.project && length != GROOVE_PROJECT_LEGACY_BYTES))
+         return GROOVE_PROJECT_INVALID;
+     memmove(&record.project, bytes, length);
+@@ -638,10 +686,12 @@
+         return GROOVE_PROJECT_INVALID;
+     int r = apply_edit(&record.project, 0x83000U);
+     if (!r) {
++#ifdef MR_TUNING_AND_SESSION
+         if (tuned && groove_tuning_apply)
+             (void)groove_arrangement_tuning_apply(block.t);
+         else
+             tuning_zero();
++#endif
+         groove_project_touch();
+     }
+     return r;
+@@ -657,7 +707,9 @@
+     memcpy(bytes, &record.project, sizeof record.project);
+     struct tuning_block block;
+     if (capacity >= GROOVE_PROJECT_TUNED_BYTES) {
++#ifdef MR_TUNING_AND_SESSION
+         if (!groove_tuning_capture || groove_arrangement_tuning_capture(block.t))
++#endif
+             memset(block.t, 0, sizeof block.t);
+         block.magic = TUNING_MAGIC;
+         block.crc = block_crc(&block);
+@@ -670,7 +722,12 @@
+     int r = groove_factory_build(index, &record.project);
+     if (r) return r;
+     r = apply_edit(&record.project, 0x84000U + index);
+-    if (!r) { tuning_zero(); groove_project_touch(); }
++    if (!r) {
++#ifdef MR_TUNING_AND_SESSION
++        tuning_zero();
++#endif
++        groove_project_touch();
++    }
+     return r;
+ }
+ /* BLE MIDI follows the radio master switch. Ignore the old separate MIDI-off
+@@ -727,6 +784,7 @@
+     if (parameter == 6) groove_settings_clock(GROOVE_CLOCK_MIDI);
+     settings_mark();
+ }
++#ifdef MR_TUNING_AND_SESSION
+ static int session_settings_valid(const struct session_settings *c)
+ {
+     if (c->magic != SESSION_MAGIC || c->crc != ~groove_crc32(~0U,c,offsetof(struct session_settings,crc))) return 0;
+@@ -776,6 +834,7 @@
+     if (!r) { session_dirty=1; settings_mark(); }
+     return r;
+ }
++#endif /* MR_TUNING_AND_SESSION */
+ int groove_settings_status(void) { return settings_result; }
+ void groove_project_init(void)
+ {
+@@ -783,7 +842,9 @@
+     groove_midi_defaults(&settings.midi);
+     memcpy(project_name, "UNTITLED    ", 12);
+     restore_pending = 2;
++#ifdef MR_TUNING_AND_SESSION
+     session_pending = 2; session_dirty = 0;
++#endif
+     role_pending = 2;
+     settings_dirty = 0;
+     settings_result = 0;
+@@ -806,19 +867,28 @@
+         }
+         restore_pending = 1;
+     }
++#ifdef MR_TUNING_AND_SESSION
+     if (session_pending == 2) {
+         int r = session_settings_load(1);
          if (r == FM1_FLASH_BUSY) return;
          session_pending = 1; if (r) settings_result = r;
      }
 -    if (restore_pending && groove_project_load_slot(settings.slot) != FM1_FLASH_BUSY) {
--        restore_pending = 0;
--        groove_project_clean();
++#endif
 +    if (restore_pending) {
-+        int r = groove_project_load_slot(settings.slot);
-+        if (r != FM1_FLASH_BUSY) {
-+            if (r) (void)groove_factory_load(0); /* midi-ranger: boot into factory ensemble when empty */
-+            restore_pending = 0;
-+            groove_project_clean();
-+        }
++        int r = mr_fm1_persist_boot_proj(); /* midi-ranger: live auto-saved project first */
++        if (r == FM1_FLASH_BUSY) return;
++        if (r) r = groove_project_load_slot(settings.slot);
++        if (r == FM1_FLASH_BUSY) return;
++        if (r) (void)groove_factory_load(0); /* midi-ranger: boot into factory ensemble when empty */
+         restore_pending = 0;
+         groove_project_clean();
      }
++#ifdef MR_TUNING_AND_SESSION
      if (!restore_pending && session_pending) {
          int r = session_settings_load(0);
-diff -ru a/app/transfer.c b/app/transfer.c
---- a/app/transfer.c	2026-12-03 21:55:50
-+++ b/app/transfer.c	2026-12-03 21:55:50
+         if (r != FM1_FLASH_BUSY) { session_pending = 0; if (r) settings_result = r; }
+     }
++#endif
+     if (role_pending == 2) {
+         unsigned flags = groove_settings_radio_flags();
+         unsigned features = flags & GROOVE_RADIO_ON ? flags >> 1 : 0;
+@@ -832,9 +902,13 @@
+     if (settings_dirty && fm1_millis() - settings_changed >= 1500U) {
+         unsigned sector = SETTINGS_SECTOR;
+         uint32_t generation = 0;
++#ifdef MR_TUNING_AND_SESSION
+         int r = tuning_upgrade();
+         if (!r)
+             r = recover_staging();
++#else
++        int r = recover_staging();
++#endif
+         if (!r)
+             r = latest(SETTINGS_SECTOR, &sector, &generation);
+         if (r >= 0) {
+@@ -850,7 +924,9 @@
+                 r = write_record(SETTINGS_SECTOR, generation, saved);
+             }
+         }
++#ifdef MR_TUNING_AND_SESSION
+         if (!r && session_dirty) { r = session_settings_save(); if (!r) session_dirty=0; }
++#endif
+         settings_result = r;
+         if (!r)
+             settings_dirty = 0;
+--- a/app/transfer.c
++++ b/app/transfer.c
 @@ -1,5 +1,6 @@
  /* SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception */
  #include "instrument.h"
@@ -339,3 +634,90 @@ diff -ru a/app/transfer.c b/app/transfer.c
      if (!m || n < 6 || n > sizeof incoming.bytes || m[0] != 0xf0 || m[n - 1] != 0xf7 ||
          incoming.length)
          return;
+@@ -64,7 +66,8 @@
+ }
+ static int transfer_begin(unsigned kind, unsigned target, unsigned size, unsigned writing)
+ {
+-    if (kind > 4 || (kind == 4 && (target >= 4 || size != 4096)) || (kind == 1 && (target >= GROOVE_TRACKS || size != 156)) ||
++    if (kind > 5 || (kind == 5 && (writing || target || !size || size > 4096)) ||
++        (kind == 4 && (target >= 4 || size != 4096)) || (kind == 1 && (target >= GROOVE_TRACKS || size != 156)) ||
+         (kind == 2 && (target >= GROOVE_TRACKS || size != sizeof(struct groove_preset))) ||
+         (!kind && (target || (size != GROOVE_PROJECT_BYTES && size != GROOVE_PROJECT_LEGACY_BYTES &&
+                               (!writing || size != GROOVE_PROJECT_TUNED_BYTES)))) ||
+@@ -109,6 +112,7 @@
+         put32(out + 3, GROOVE_SAMPLE_BYTES - 4096);
+         *count = 7; return 0;
+     }
++#ifdef MR_TRANSFER_SAMPLES_AND_STATS /* midi-ranger: no sample bank or debug stats (flash budget) */
+     if (cmd == 20 && !n) {
+         put32(out, groove_master_state());
+         *count = 4; return 0;
+@@ -119,6 +123,9 @@
+         put32(out+8, stats.overruns); put32(out+12, stats.peak_ticks);
+         *count = 16; return 0;
+     }
++#endif
++    /* Keep cmd 18: groove_audio_stats() is the only external caller of the SDK's
++     * local fm1_master_gain SRAM callback, which Build.ps1 requires in the ELF. */
+     if (cmd == 18 && !n) {
+         struct fm1_render_stats s; groove_audio_stats(&s);
+         put32(out, s.render_ticks); put32(out+4, s.peak_ticks);
+@@ -127,6 +134,7 @@
+         put32(out+24, s.master_gain); put32(out+28, s.deadline_ticks);
+         *count = 32; return 0;
+     }
++#ifdef MR_TRANSFER_SAMPLES_AND_STATS
+     if (cmd == 17 && !n) {
+         struct fm1_engine_stats stats;
+         fm1_engine_stats_read(&stats);
+@@ -153,6 +161,7 @@
+         return r;
+     }
+     if (cmd == 16 && !n) { groove_samples_cancel(); return 0; }
++#endif
+     if (cmd == 0 && !n) {
+         out[0] = 4;
+         out[1] = GROOVE_PROJECT_SLOTS;
+@@ -166,11 +175,13 @@
+         return 0;
+     }
+     if (cmd == 1 && n == 2) {
+-        unsigned size = data[0] == 2 ? sizeof(struct groove_preset) : data[0] == 1 ? 156
++        unsigned size = data[0] == 5 ? mr_fm1_ui_export_size()
++                        : data[0] == 2 ? sizeof(struct groove_preset) : data[0] == 1 ? 156
+                         : data[0] == 4 ? 4096 : data[0] == 3 ? GROOVE_PROJECT_TUNED_BYTES : GROOVE_PROJECT_BYTES;
+         r = transfer_begin(data[0], data[1], size, 0);
+         if (!r) {
+-            r = data[0] == 4 ? groove_fm_library_read(data[1],transfer)
++            r = data[0] == 5 ? mr_fm1_ui_export_state(transfer, size)
++                : data[0] == 4 ? groove_fm_library_read(data[1],transfer)
+                 : data[0] == 2 ? groove_timbre_export(data[1], transfer, size)
+                 : data[0] == 1 ? groove_fm_copy(data[1], transfer, NULL)
+                         : groove_project_export(transfer, size);
+@@ -251,7 +262,7 @@
+     if (c->request_length == n && !memcmp(c->request, incoming.bytes, n) && c->reply_length) {
+         incoming.length = 0;
+         c->started=now;
+-        if (source==session_source || (!transfer && groove_samples_status()!=3)) last_activity=now;
++        if (source==session_source || !transfer) last_activity=now;
+         c->pending=fm1_midi_send_port(source,c->reply,c->reply_length)==-2;
+         return;
+     }
+@@ -309,7 +320,7 @@
+     }
+     if (value || bits >= 7)
+         goto discard;
+-    if ((transfer || groove_samples_status() == 3) && source != session_source) {
++    if (transfer && source != session_source) {
+         uint8_t busy[12]; memcpy(busy,message,8); busy[5]|=64;
+         busy[8]=64-FM1_FLASH_BUSY; busy[9]=0; unsigned sum=0;
+         for (unsigned i=1;i<10;++i) sum+=busy[i];
+@@ -324,7 +335,7 @@
+     c->reply_length = 0;
+     unsigned count = 0;
+     int r = command(c->request[5], data, bytes, response + 1, &count);
+-    if (!r && (transfer || groove_samples_status() == 3)) session_source = source;
++    if (!r && transfer) session_source = source;
+     response[0] = (uint8_t)(r < 0 ? 64 - r : r);
+     memcpy(c->reply, c->request, 8);
+     c->reply[5] |= 64;

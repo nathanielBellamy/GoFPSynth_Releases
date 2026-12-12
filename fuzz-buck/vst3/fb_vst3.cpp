@@ -42,8 +42,6 @@ extern "C" {
 #include "fb_patches.h"
 }
 
-#define FB_VERSION_STR "0.1.0"
-
 namespace fb {
 
 using namespace gf;
@@ -948,7 +946,7 @@ DEF_CLASS2(INLINE_UID_FROM_FUID(fb::kUID),
            "Fuzz Buck",
            0, // single-component effects can't be distributed
            Steinberg::Vst::PlugType::kInstrumentSynth,
-           FB_VERSION_STR,
+           GF_VERSION_STR,
            kVstVersionString,
            fb::createInstance)
 

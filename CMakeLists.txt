@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(GoFPSynth VERSION 0.1.0 LANGUAGES C)
+project(GoFPSynth VERSION 1.0.1 LANGUAGES C)
 
 # GoFPSynth (Garden of Forking Paths): a family of synths sharing one core, platform layers
 # and tooling, with midi-ranger (submodule) as every synth's arpeggiator. See README.md.

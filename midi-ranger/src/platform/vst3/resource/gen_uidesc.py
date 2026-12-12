@@ -107,10 +107,12 @@ def attrs(**kw):
     return " ".join('%s="%s"' % (k.replace("_", "-"), v) for k, v in kw.items())
 
 
-Y_OFF = 0  # everything under the header + scene bar moves down by HEADER_EXTRA
-HEADER_EXTRA = 94
+Y_OFF = 0  # everything under the header + scene bar + song bar moves down by HEADER_EXTRA
+HEADER_EXTRA = 136
 SCENE_BAR_Y = 88
 SCENE_BAR_H = 42
+SONG_BAR_Y = 134
+SONG_BAR_H = 36
 
 
 def view(cls, x, y, w, h, **kw):
@@ -198,9 +200,11 @@ views.append(view("CTextButton", EXPORT_X, HY, 160, 22, title="Export for board.
                   gradient_highlighted="ButtonDown", round_radius="4"))  # writes a .syx (mr_vst3.cpp)
 views.append(button(W - MARGIN - 64 - 8 - 64, HY, 64, 22, "Fill", tag("Fill", P("fill"))))
 views.append(button(W - MARGIN - 64, HY, 64, 22, "Panic", tag("Panic", P("panic"))))
-# ---- top-level Scenes crossfader bar (always visible) --------------------------------
+# ---- top-level Scenes crossfader bar + Song bar (always visible) ---------------------
 views.append(view("CView", MARGIN - 10, SCENE_BAR_Y, W - 2 * (MARGIN - 10), SCENE_BAR_H, custom_view_name="Well"))
 views.append(view("CView", MARGIN - 10, SCENE_BAR_Y, W - 2 * (MARGIN - 10), SCENE_BAR_H, custom_view_name="SceneBar"))
+views.append(view("CView", MARGIN - 10, SONG_BAR_Y, W - 2 * (MARGIN - 10), SONG_BAR_H, custom_view_name="Well"))
+views.append(view("CView", MARGIN - 10, SONG_BAR_Y, W - 2 * (MARGIN - 10), SONG_BAR_H, custom_view_name="SongBar"))
 Y_OFF = HEADER_EXTRA
 
 
@@ -348,6 +352,8 @@ rec_well = len(views)
 well(REC_Y - 4, edit_y + 38 + 10)
 views.insert(REC_WELL_AT, views.pop(rec_well))
 tint(MARGIN - 6, REC_Y, W - 2 * MARGIN + 12, edit_y + 38 + 6 - REC_Y, HUE["RECORD"])
+# In-frame modal Song Builder overlay (last child so it covers controls while open)
+views.append(view("CView", 0, -Y_OFF, W, H, custom_view_name="SongOverlay", visible="false"))
 
 # Placeholders: the editor overwrites every color and gradient from the user's theme
 # (src/platform/vst3/mr_theme.cpp, applyTheme) before it builds a view.
@@ -407,6 +413,7 @@ panel = [
     view("CTextButton", W - MARGIN - 80, 12, 80, 22, title="Editor", custom_view_name="EditorButton",
          font="Body", text_color="Text", text_color_highlighted="SelectText", frame_color="Frame",
          gradient="Button", gradient_highlighted="ButtonDown", round_radius="4"),
+    view("CView", 0, 0, W, H, custom_view_name="SongOverlay", visible="false"),
 ]
 out += ['\t<template %s>' % template.replace('name="view"', 'name="panel"')]
 out += ['\t\t' + v for v in panel]

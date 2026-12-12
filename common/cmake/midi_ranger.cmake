@@ -20,6 +20,7 @@ add_library(mr_core STATIC
     ${MR_SRC}/core/params.c
     ${MR_SRC}/core/app.c
     ${MR_SRC}/core/mr_scenes.c
+    ${MR_SRC}/core/mr_song.c
 )
 target_include_directories(mr_core PUBLIC ${MR_SRC}/core)
 target_compile_options(mr_core PRIVATE ${MR_WARNINGS})

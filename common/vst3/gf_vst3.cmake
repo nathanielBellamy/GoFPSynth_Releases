@@ -14,7 +14,7 @@ set(SMTG_ENABLE_VST3_HOSTING_EXAMPLES OFF)
 set(SMTG_ENABLE_VSTGUI_SUPPORT ON)
 set(SMTG_BUILD_UNIVERSAL_BINARY OFF)
 set(SMTG_RUN_VST_VALIDATOR ON)
-set(SMTG_CREATE_PLUGIN_LINK ON)
+option(SMTG_CREATE_PLUGIN_LINK "Link built plug-ins into the user VST3 directory" ON)
 add_subdirectory(${GF_VST3_SDK_DIR} ${CMAKE_BINARY_DIR}/vst3sdk EXCLUDE_FROM_ALL)
 
 # The SDK sets these in its own scope; smtg_add_vst3plugin needs them for the bundle entry.
@@ -36,6 +36,7 @@ set(GF_VST3_SOURCES
 function(gf_add_synth_vst3 target)
     cmake_parse_arguments(A "" "NAME;ID" "SOURCES;RESOURCES;LIBS" ${ARGN})
     smtg_add_vst3plugin(${target} PACKAGE_NAME "${A_NAME}" SOURCES_LIST ${A_SOURCES} ${GF_VST3_SOURCES})
+    target_compile_definitions(${target} PRIVATE GF_VERSION_STR="${PROJECT_VERSION}")
     target_compile_features(${target} PRIVATE cxx_std_17)
     target_include_directories(${target} PRIVATE ${GF_VST3_SDK_DIR} ${GF_VST3_DIR})
     target_link_libraries(${target} PRIVATE sdk vstgui_support gf_host mr_ui ${A_LIBS})

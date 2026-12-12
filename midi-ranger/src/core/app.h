@@ -213,6 +213,17 @@ typedef struct {
     midi_msg_t defer[APP_DEFER_DEPTH];
 } app_output_t;
 
+typedef struct {
+    bool was_playing;     /* internal: last tick's transport state (to send Start/Stop) */
+    uint32_t next_tick;   /* internal: transport tick of the next 0xF8 we send        */
+    uint32_t last_us;     /* follow: time of the previous incoming clock              */
+    uint32_t interval_us; /* follow: smoothed time between clocks                     */
+    uint32_t pos;         /* follow: transport tick the next incoming clock stands for */
+    uint8_t count;        /* follow: clocks seen (saturates)                          */
+    uint32_t taps[4];     /* tap tempo: the last few taps                             */
+    uint8_t tap_count;
+} app_clock_state_t;
+
 /*
  * One complete router/chord machine. Allocate it anywhere (statically on
  * firmware, one per plugin instance), then app_init() it. Don't move or copy
@@ -236,16 +247,7 @@ struct app {
     uint16_t audible;
     uint8_t part_vel[CHORD_MAX_PARTS];
     transport_t transport;
-    struct {
-        bool was_playing;     /* internal: last tick's transport state (to send Start/Stop) */
-        uint32_t next_tick;   /* internal: transport tick of the next 0xF8 we send        */
-        uint32_t last_us;     /* follow: time of the previous incoming clock              */
-        uint32_t interval_us; /* follow: smoothed time between clocks                     */
-        uint32_t pos;         /* follow: transport tick the next incoming clock stands for */
-        uint8_t count;        /* follow: clocks seen (saturates)                          */
-        uint32_t taps[4];     /* tap tempo: the last few taps                             */
-        uint8_t tap_count;
-    } clock;
+    app_clock_state_t clock;
     struct {
         uint8_t buf[APP_SYSEX_IN_MAX];
         uint16_t len;
@@ -261,6 +263,7 @@ struct app {
         uint16_t len;
         uint8_t next;  /* the chunk expected next (0 = none in progress) */
     } settings_rx;
+#ifndef MR_NO_PART_PATTERNS
     struct {
         uint8_t buf[APP_PATTERN_RX_MAX];
         uint16_t len;
@@ -290,6 +293,7 @@ struct app {
         int32_t first_k;        /* auto length: the pattern step where the recording started */
         chord_pattern_t buf;
     } rec;
+#endif /* MR_NO_PART_PATTERNS */
     app_stats_t stats;
 };
 
@@ -381,8 +385,14 @@ void app_set_fill(app_t *app, bool on);
 /* Chord memory (input 0's engine), e.g. to save and restore with a preset. */
 /* The harmony the first chord input plays now (count 0 = silence): for displays. */
 const chord_harmony_t *app_harmony(const app_t *app);
+uint32_t app_harmony_rev(const app_t *app);
+uint32_t app_harmony_at_us(const app_t *app);
 const chord_shape_t *app_memory(const app_t *app);
 void app_set_memory(app_t *app, const chord_shape_t *shape); /* every input */
+
+/* Song Engine direct harmony injection (plan/05): drives every chord-enabled input. */
+void app_set_song_harmony(app_t *app, const chord_harmony_t *h);
+void app_release_song(app_t *app);
 
 const app_stats_t *app_stats(const app_t *app);
 
@@ -390,6 +400,7 @@ const app_stats_t *app_stats(const app_t *app);
  * panic or routing change. app_init starts with empty patterns. */
 void app_restart(app_t *app, const hal_t *hal, const app_config_t *cfg);
 
+#ifndef MR_NO_PART_PATTERNS
 /* ---- patterns (M13, R9) ---- */
 
 const chord_pattern_t *app_pattern(const app_t *app, uint8_t port);
@@ -407,5 +418,6 @@ void app_rec_press(app_t *app);
 void app_rec_undo(app_t *app);
 void app_rec_clear(app_t *app);
 app_rec_state_t app_rec_state(const app_t *app, uint8_t *armed_port);
+#endif /* MR_NO_PART_PATTERNS */
 
 #endif /* MR_APP_H */

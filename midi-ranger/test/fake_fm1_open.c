@@ -8,6 +8,9 @@
 #include "midi_ranger/mr_fm1_glue.h"
 
 fake_fm1_t fake_fm1;
+uint8_t fake_fm1_flash[GROOVE_FLASH_BYTES];
+static struct groove_project fake_slots[GROOVE_PROJECT_SLOTS];
+static uint8_t fake_slot_used[GROOVE_PROJECT_SLOTS];
 
 static const char *const fake_waves[] = {"Saw", "Sqr"};
 static const fm1_param_t fake_synth_params[7] = {
@@ -25,7 +28,7 @@ static const fm1_param_t fake_kit_params[3] = {
     {"Level", 127, 100, NULL}, {"Accent", 127, 127, NULL}, {"Choke", 2, 1, fake_choke}
 };
 
-void fake_fm1_reset(void)
+void fake_fm1_reboot(void)
 {
     memset(&fake_fm1, 0, sizeof fake_fm1);
     static const uint8_t def_types[GROOVE_TRACKS] = {
@@ -68,6 +71,119 @@ void fake_fm1_reset(void)
     fake_fm1.effects[1] = GROOVE_DELAY_DEFAULT;
     fake_fm1.effects[2] = 34;
     fake_fm1.effects[3] = 76;
+}
+
+void fake_fm1_reset(void)
+{
+    memset(fake_fm1_flash, 0xFF, sizeof fake_fm1_flash);
+    memset(fake_slots, 0, sizeof fake_slots);
+    memset(fake_slot_used, 0, sizeof fake_slot_used);
+    fake_fm1_reboot();
+}
+
+/* ---- NOR Flash simulation (enforces 1->0 transitions and 4 KiB sector erases) ------- */
+
+uint32_t fm1_flash_size(void) { return sizeof fake_fm1_flash; }
+int fm1_flash_read(uint32_t offset, void *data, size_t bytes)
+{
+    if (fake_fm1.flash_busy) { fake_fm1.flash_busy--; return FM1_FLASH_BUSY; }
+    if (!data || offset > sizeof fake_fm1_flash || bytes > sizeof fake_fm1_flash - offset) return FM1_FLASH_INVALID;
+    memcpy(data, fake_fm1_flash + offset, bytes);
+    return FM1_FLASH_OK;
+}
+int fm1_flash_erase(uint32_t offset)
+{
+    if (fake_fm1.flash_busy) { fake_fm1.flash_busy--; return FM1_FLASH_BUSY; }
+    if ((offset & (FM1_FLASH_SECTOR_BYTES - 1U)) || offset + FM1_FLASH_SECTOR_BYTES > sizeof fake_fm1_flash)
+        return FM1_FLASH_INVALID;
+    memset(fake_fm1_flash + offset, 0xFF, FM1_FLASH_SECTOR_BYTES);
+    fake_fm1.flash_erases++;
+    return FM1_FLASH_OK;
+}
+int fm1_flash_write(uint32_t offset, const void *data, size_t bytes)
+{
+    if (fake_fm1.flash_busy) { fake_fm1.flash_busy--; return FM1_FLASH_BUSY; }
+    if (!data || offset > sizeof fake_fm1_flash || bytes > sizeof fake_fm1_flash - offset) return FM1_FLASH_INVALID;
+    const uint8_t *src = data;
+    for (size_t i = 0; i < bytes; ++i)
+        if ((src[i] & ~fake_fm1_flash[offset + i]) != 0) return FM1_FLASH_NEEDS_ERASE;
+    for (size_t i = 0; i < bytes; ++i) fake_fm1_flash[offset + i] &= src[i];
+    fake_fm1.flash_writes++;
+    return FM1_FLASH_OK;
+}
+
+uint32_t groove_crc32(uint32_t crc, const void *data, unsigned bytes)
+{
+    static const uint32_t table[16] = {
+        0x00000000U, 0x1db71064U, 0x3b6e20c8U, 0x26d930acU,
+        0x76dc4190U, 0x6b6b51f4U, 0x4db26158U, 0x5005713cU,
+        0xedb88320U, 0xf00f9344U, 0xd6d6a3e8U, 0xcb61b38cU,
+        0x9b64c2b0U, 0x86d3d2d4U, 0xa00ae278U, 0xbdbdf21cU
+    };
+    const uint8_t *p = data;
+    while (bytes--) {
+        crc ^= *p++;
+        crc = (crc >> 4) ^ table[crc & 15U];
+        crc = (crc >> 4) ^ table[crc & 15U];
+    }
+    return crc;
+}
+uint32_t groove_edit_revision(void) { return fake_fm1.edit_rev; }
+
+int groove_arrangement_capture(struct groove_project *p)
+{
+    memset(p, 0, sizeof *p);
+    memcpy(p->step, fake_fm1.steps, sizeof p->step);
+    memcpy(p->name, "MIDI RANGER ", 12);
+    p->tempo = fake_fm1.tempo;
+    p->mute = fake_fm1.muted;
+    p->solo = fake_fm1.solo;
+    memcpy(p->effects, fake_fm1.effects, 4);
+    for (unsigned t = 0; t < GROOVE_TRACKS; ++t) {
+        p->preset[t].type = fake_fm1.type[t];
+        p->preset[t].volume = fake_fm1.volume[t];
+        p->preset[t].program = fake_fm1.program[t];
+        p->preset[t].sequence_pages = (uint8_t)((fake_fm1.length[t] / 16U) & 3U);
+        p->preset[t].controls.mono = fake_fm1.mono[t];
+        p->preset[t].controls.operators = fake_fm1.op_mute[t];
+        p->preset[t].controls.enabled = fake_fm1.adsr_on[t];
+        memcpy(p->preset[t].controls.envelope, fake_fm1.adsr[t], 4);
+        if (fake_fm1.type[t] == GROOVE_DX7) memcpy(p->preset[t].data, fake_fm1.patch[t], 156);
+        else if (fake_fm1.type[t] == GROOVE_808) memcpy(p->preset[t].data, fake_fm1.drum_tone, sizeof fake_fm1.drum_tone);
+        else memcpy(p->preset[t].data, fake_fm1.tone[t], GROOVE_TONE_PARAMS);
+        p->preset[t].data[209] = (uint8_t)((fake_fm1.fx_sends[t][0] & 15U) | ((fake_fm1.fx_sends[t][1] & 15U) << 4));
+    }
+    return 0;
+}
+int groove_project_valid(const struct groove_project *p)
+{
+    return p && p->tempo >= 30 && p->tempo <= 300;
+}
+int groove_project_apply(const struct groove_project *p)
+{
+    if (!groove_project_valid(p)) return GROOVE_PROJECT_INVALID;
+    memcpy(fake_fm1.steps, p->step, sizeof fake_fm1.steps);
+    fake_fm1.tempo = p->tempo;
+    fake_fm1.muted = p->mute;
+    fake_fm1.solo = p->solo;
+    memcpy(fake_fm1.effects, p->effects, 4);
+    for (unsigned t = 0; t < GROOVE_TRACKS; ++t) {
+        fake_fm1.type[t] = p->preset[t].type;
+        fake_fm1.volume[t] = p->preset[t].volume;
+        fake_fm1.program[t] = p->preset[t].program;
+        fake_fm1.length[t] = (uint8_t)(p->preset[t].sequence_pages ? p->preset[t].sequence_pages * 16U : 64U);
+        fake_fm1.mono[t] = p->preset[t].controls.mono;
+        fake_fm1.op_mute[t] = p->preset[t].controls.operators;
+        fake_fm1.adsr_on[t] = p->preset[t].controls.enabled;
+        memcpy(fake_fm1.adsr[t], p->preset[t].controls.envelope, 4);
+        if (fake_fm1.type[t] == GROOVE_DX7) memcpy(fake_fm1.patch[t], p->preset[t].data, 156);
+        else if (fake_fm1.type[t] == GROOVE_808) memcpy(fake_fm1.drum_tone, p->preset[t].data, sizeof fake_fm1.drum_tone);
+        else memcpy(fake_fm1.tone[t], p->preset[t].data, GROOVE_TONE_PARAMS);
+        fake_fm1.fx_sends[t][0] = p->preset[t].data[209] & 15U;
+        fake_fm1.fx_sends[t][1] = p->preset[t].data[209] >> 4;
+    }
+    fake_fm1.revision++;
+    return 0;
 }
 
 uint32_t fm1_millis(void) { return fake_fm1.now_ms; }
@@ -211,6 +327,7 @@ void groove_control_edit(unsigned track, int program_steps, int volume_steps, in
     if (volume_steps) fake_fm1.volume[t] = clamp_u8((int)fake_fm1.volume[t] + volume_steps, 0, 127);
     if (cutoff_steps && type == GROOVE_303)
         fake_fm1.tone[t][0] = clamp_u8((int)fake_fm1.tone[t][0] + cutoff_steps, 0, 127);
+    fake_fm1.edit_rev++;
 }
 
 void groove_mix_toggle(unsigned track, int solo)
@@ -237,8 +354,8 @@ int groove_edit_clear(unsigned track, unsigned step, unsigned scope)
 }
 
 unsigned groove_sequence_length(unsigned track) { return fake_fm1.length[track & 7U]; }
-void groove_sequence_length_set(unsigned track, unsigned steps) { fake_fm1.length[track & 7U] = (uint8_t)steps; }
-void groove_tempo_edit(int delta) { fake_fm1.tempo = (uint16_t)clamp_u8((int)fake_fm1.tempo + delta, 30, 250); }
+void groove_sequence_length_set(unsigned track, unsigned steps) { fake_fm1.length[track & 7U] = (uint8_t)steps; fake_fm1.edit_rev++; }
+void groove_tempo_edit(int delta) { fake_fm1.tempo = (uint16_t)clamp_u8((int)fake_fm1.tempo + delta, 30, 250); fake_fm1.edit_rev++; }
 int groove_tempo_tap(uint32_t now) { (void)now; return 120; }
 
 static const uint8_t drum_notes_map[GROOVE_DRUMS] = {36, 38, 41, 45, 48, 37, 39, 56, 49, 46, 42};
@@ -293,6 +410,7 @@ void groove_sequence_edit(unsigned track, unsigned step, unsigned note, unsigned
         fake_fm1.steps[t][step].note = (uint8_t)note;
         fake_fm1.steps[t][step].velocity = (uint8_t)velocity;
     }
+    fake_fm1.edit_rev++;
 }
 void groove_sequence_read(unsigned track, unsigned first, struct groove_step *cells, unsigned count)
 {
@@ -330,16 +448,38 @@ void groove_sequence_setting_edit(unsigned setting, int delta)
 
 int groove_project_info(unsigned slot, char name[13])
 {
-    if (slot != 0) return GROOVE_PROJECT_EMPTY;
-    memcpy(name, "MY SONG     ", 13);
+    if (slot >= GROOVE_PROJECT_SLOTS || !fake_slot_used[slot]) return GROOVE_PROJECT_EMPTY;
+    memcpy(name, fake_slots[slot].name, 12);
     name[12] = 0;
     return 0;
 }
-unsigned groove_project_slot(void) { return 0; }
+unsigned groove_project_slot(void) { return fake_fm1.cur_slot; }
 uint32_t groove_project_revision(void) { return fake_fm1.revision; }
-int groove_project_load_slot(unsigned slot) { fake_fm1.loaded = (int)slot + 1; fake_fm1.revision++; return 0; }
-int groove_project_save_slot(unsigned slot) { fake_fm1.saved = (int)slot + 1; return 0; }
-int groove_factory_load(unsigned index) { fake_fm1.factory = (int)index + 1; fake_fm1.revision++; return 0; }
+int groove_project_load_slot(unsigned slot)
+{
+    if (slot >= GROOVE_PROJECT_SLOTS || !fake_slot_used[slot]) return GROOVE_PROJECT_EMPTY;
+    fake_fm1.loaded = (int)slot + 1;
+    fake_fm1.cur_slot = (uint8_t)slot;
+    return groove_project_apply(&fake_slots[slot]);
+}
+int groove_project_save_slot(unsigned slot)
+{
+    if (slot >= GROOVE_PROJECT_SLOTS) return GROOVE_PROJECT_INVALID;
+    groove_arrangement_capture(&fake_slots[slot]);
+    fake_slot_used[slot] = 1;
+    fake_fm1.saved = (int)slot + 1;
+    fake_fm1.cur_slot = (uint8_t)slot;
+    fake_fm1.revision++;
+    return 0;
+}
+int groove_factory_load(unsigned index)
+{
+    uint32_t rev = fake_fm1.revision + 1U;
+    fake_fm1_reboot();
+    fake_fm1.revision = rev;
+    fake_fm1.factory = (int)index + 1;
+    return 0;
+}
 
 unsigned groove_clock_mode(void) { return fake_fm1.clock_mode; }
 void groove_settings_clock(unsigned mode) { fake_fm1.clock_mode = (uint8_t)(mode != 0); }
@@ -409,6 +549,7 @@ void groove_tone_edit(unsigned track, unsigned part, unsigned parameter, int del
     } else {
         fake_fm1.tone[track & 7U][parameter] = clamp_u8((int)fake_fm1.tone[track & 7U][parameter] + delta, 0, d->max);
     }
+    fake_fm1.edit_rev++;
 }
 
 int groove_fm_copy(unsigned track, uint8_t patch[156], struct groove_fm_controls *controls)
@@ -432,6 +573,7 @@ void groove_fm_edit(unsigned track, unsigned parameter, int delta)
     int max = parameter == 134 ? 31 : parameter == 135 ? 7 : parameter == 144 ? 48 :
               (parameter < 126 && (parameter % 21) == 17) ? 1 : 99;
     fake_fm1.patch[t][parameter] = clamp_u8((int)fake_fm1.patch[t][parameter] + delta, 0, max);
+    fake_fm1.edit_rev++;
 }
 void groove_adsr_edit(unsigned track, unsigned parameter, int delta)
 {
@@ -466,4 +608,5 @@ void groove_effects_edit(unsigned parameter, int delta)
         int max = parameter == 1 ? GROOVE_DELAY_FREE_LAST : 127;
         fake_fm1.effects[parameter] = clamp_u8((int)fake_fm1.effects[parameter] + delta, 0, max);
     }
+    fake_fm1.edit_rev++;
 }

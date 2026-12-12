@@ -2,8 +2,10 @@
 
 #include <string.h>
 
+#ifndef MR_NO_PART_PATTERNS
 _Static_assert(SETTINGS_PATTERN_SYSEX_MAX <= APP_SYSEX_IN_MAX, "the app must be able to collect a pattern chunk");
 _Static_assert(SETTINGS_PATTERN_MAX_BYTES <= APP_PATTERN_RX_MAX, "the app must be able to assemble a pattern");
+#endif
 
 /* Record ids. Never reuse a number. */
 enum {
@@ -491,6 +493,7 @@ bool settings_from_sysex(app_config_t *cfg, const uint8_t *msgs, size_t len)
     return false;
 }
 
+#ifndef MR_NO_PART_PATTERNS
 size_t settings_pattern_to_sysex(const chord_pattern_t *pat, uint8_t port, uint8_t chunk, uint8_t *out,
                                  size_t cap, uint8_t *count)
 {
@@ -622,3 +625,4 @@ bool settings_read_pattern(chord_pattern_t *pat, const uint8_t *buf, size_t len)
     }
     return true;
 }
+#endif /* MR_NO_PART_PATTERNS */

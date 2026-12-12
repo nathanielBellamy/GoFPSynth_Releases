@@ -57,6 +57,7 @@ bool settings_from_sysex(app_config_t *cfg, const uint8_t *msgs, size_t len);
 /* One chunk message: its index, the count, and its blob bytes (at most SETTINGS_CHUNK). */
 bool settings_chunk(const uint8_t *msg, size_t len, uint8_t *chunk, uint8_t *count, uint8_t *data, size_t *n);
 
+#ifndef MR_NO_PART_PATTERNS
 /*
  * One part's pattern (M13, R9: patterns travel apart from settings). "MP" + version,
  * then one record per non-empty step: { step index, length, fields... } with fields
@@ -75,7 +76,6 @@ bool settings_read_pattern(chord_pattern_t *pat, const uint8_t *buf, size_t len)
  * in order. The receiver (app.c) applies the pattern when the last chunk arrives; a chunk
  * out of order drops the transfer. Settings SysEx (01) never touches patterns (R9).
  */
-#define SETTINGS_SYSEX_PATTERN 0x02
 #define SETTINGS_PATTERN_CHUNK 512 /* blob bytes per message */
 #define SETTINGS_PATTERN_CHUNKS ((SETTINGS_PATTERN_MAX_BYTES + SETTINGS_PATTERN_CHUNK - 1) / SETTINGS_PATTERN_CHUNK)
 #define SETTINGS_PATTERN_SYSEX_MAX (9 + (SETTINGS_PATTERN_CHUNK * 8 + 6) / 7)
@@ -99,5 +99,7 @@ bool settings_pattern_chunk(const uint8_t *msg, size_t len, uint8_t *port, uint8
 #define SETTINGS_DUMP_MAX (SETTINGS_SYSEX_MAX + CHORD_MAX_PARTS * SETTINGS_PATTERN_CHUNKS * SETTINGS_PATTERN_SYSEX_MAX)
 size_t settings_dump_sysex(const app_config_t *cfg, const chord_pattern_t *patterns, app_mask_t ports, uint8_t *out,
                            size_t cap);
+#endif /* MR_NO_PART_PATTERNS */
+#define SETTINGS_SYSEX_PATTERN 0x02
 
 #endif /* MR_SETTINGS_H */

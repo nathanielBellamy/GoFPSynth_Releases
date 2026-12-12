@@ -323,6 +323,8 @@ void mr_plugin_board_config(app_config_t *cfg, const uint8_t *values, size_t n, 
     hal_t h = {NULL, plug_caps, NULL, NULL}; /* the board: port 0 IN, DIN outs 1..8 */
     memset(cfg, 0, sizeof *cfg);
     plugin_config(&h, cfg);
+    cfg->clock_mode = CLOCK_FOLLOW; /* hardware follows external MIDI clock on port 0 */
+    cfg->clock_in_port = 0;
     for (size_t i = 0; i < param_count(); i++) {
         const param_desc_t *d = param_at(i);
         if (d->apply == PARAM_APPLY_PLATFORM) continue;
@@ -421,28 +423,44 @@ void mr_plugin_set_transport(mr_plugin_t *p, uint32_t us_per_quarter, bool has_p
     p->host_playing = playing;
 }
 
-uint32_t mr_plugin_process(mr_plugin_t *p, const mr_plugin_event_t *in, uint32_t n_in,
-                           uint32_t n_samples, mr_plugin_event_t *out, uint32_t max_out)
+void mr_plugin_sync_transport(mr_plugin_t *p)
 {
-    p->out = out;
-    p->out_max = max_out;
-    p->out_count = 0;
-    p->cur_offset = 0;
-
-    const uint64_t start = p->sample_pos;
-    const uint32_t last = n_samples ? n_samples - 1u : 0u;
-    p->now_us = us_at(p, start);
-
-    if (p->transport_pending) {
-        p->transport_pending = false;
-        app_set_tempo(&p->app, p->host_us_per_quarter);
-        if (p->host_has_position && p->host_playing) {
-            app_locate(&p->app, p->host_ticks, p->host_frac16, true); /* locked to the host's timeline */
-        } else {
-            /* Stopped (or no timeline): keep free-running from where we are. */
-            app_set_playing(&p->app, p->host_playing && !p->host_has_position);
-        }
+    p->now_us = us_at(p, p->sample_pos);
+    if (!p->transport_pending) return;
+    p->transport_pending = false;
+    app_set_tempo(&p->app, p->host_us_per_quarter);
+    if (p->host_has_position && p->host_playing) {
+        app_locate(&p->app, p->host_ticks, p->host_frac16, true);
+    } else {
+        app_set_playing(&p->app, p->host_playing && !p->host_has_position);
     }
+}
+
+void mr_plugin_bind_out(mr_plugin_t *p, uint32_t offset, mr_plugin_event_t *out, uint32_t count, uint32_t max_out)
+{
+    p->now_us = us_at(p, p->sample_pos);
+    p->cur_offset = offset;
+    p->out = out;
+    p->out_count = count;
+    p->out_max = max_out;
+}
+
+uint32_t mr_plugin_unbind_out(mr_plugin_t *p)
+{
+    uint32_t n = p->out_count;
+    p->out = NULL;
+    p->out_max = 0;
+    return n;
+}
+
+uint32_t mr_plugin_now_us(const mr_plugin_t *p)
+{
+    return us_at(p, p->sample_pos);
+}
+
+void mr_plugin_apply_pending(mr_plugin_t *p)
+{
+    mr_plugin_sync_transport(p);
     if (p->panic_pending) {
         flush_panic(p);
     }
@@ -475,6 +493,21 @@ uint32_t mr_plugin_process(mr_plugin_t *p, const mr_plugin_event_t *in, uint32_t
         if (a & 2u) app_rec_undo(&p->app);
         if (a & 4u) app_rec_clear(&p->app);
     }
+}
+
+uint32_t mr_plugin_process(mr_plugin_t *p, const mr_plugin_event_t *in, uint32_t n_in,
+                           uint32_t n_samples, mr_plugin_event_t *out, uint32_t max_out)
+{
+    p->out = out;
+    p->out_max = max_out;
+    p->out_count = 0;
+    p->cur_offset = 0;
+
+    const uint64_t start = p->sample_pos;
+    const uint32_t last = n_samples ? n_samples - 1u : 0u;
+    p->now_us = us_at(p, start);
+
+    mr_plugin_apply_pending(p);
 
     /* Run the core at each input event and each deadline it reports. */
     uint32_t i = 0;

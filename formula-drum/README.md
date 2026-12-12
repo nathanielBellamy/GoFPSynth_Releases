@@ -2,7 +2,7 @@
 
 A 32-track **synthesized drum machine (zero samples)** and 64-step **Elektron-style parameter-lock sequencer** built on the shared GoFPSynth C11 core—covering boomy 808 kicks, physically modeled wood/metal/skin percussion, 2-op FM zaps, industrial grit, punch-in performance FX, external MIDI sequencing, and Octatrack-style continuous Scene morphing.
 
-- **Download VST3 (`v1.0.0`, macOS Universal `arm64` + `x86_64`):** [`formula-drum-v1.0.0-macos-universal-vst3.zip`](https://github.com/nathanielBellamy/releases/releases/download/v1.0.0/formula-drum-v1.0.0-macos-universal-vst3.zip)
+- **Download VST3 (`v1.0.1`, macOS Universal `arm64` + `x86_64`):** [`formula-drum-v1.0.1-macos-universal-vst3.zip`](https://github.com/nathanielBellamy/GoFPSynth_Releases/releases/download/v1.0.1/formula-drum-v1.0.1-macos-universal-vst3.zip)
 - **MIDI, Drum Map, Mixer, Scenes & SysEx Reference:** [../docs/midi.md](../docs/midi.md)
 - **License:** [GNU GPL v3 or later](../LICENSE)
 

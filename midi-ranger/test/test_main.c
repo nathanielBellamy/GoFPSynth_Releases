@@ -24,6 +24,7 @@ void run_fm1_tests(void);
 void run_ui_tests(void);
 void run_dests_tests(void);
 void run_scenes_tests(void);
+void run_song_tests(void);
 
 int main(void)
 {
@@ -48,6 +49,7 @@ int main(void)
     run_ui_tests();
     run_dests_tests();
     run_scenes_tests();
+    run_song_tests();
     printf("\n%d checks, %d failures\n", g_test_checks, g_test_failures);
     return g_test_failures ? 1 : 0;
 }

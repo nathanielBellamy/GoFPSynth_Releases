@@ -50,6 +50,7 @@ static void power_init(void)
     RCC->APB4ENR |= RCC_APB4ENR_SYSCFGEN;
     (void)RCC->APB4ENR;
     SYSCFG->PWRCR |= SYSCFG_PWRCR_ODEN;
+    (void)SYSCFG->PWRCR; /* ensure the APB4 write lands before polling VOSRDY */
     while (!(PWR->D3CR & PWR_D3CR_VOSRDY)) {
     }
 }
@@ -81,6 +82,11 @@ static void pll_start(bool hse)
     RCC->D2CFGR = RCC_D2CFGR_D2PPRE1_DIV2 | RCC_D2CFGR_D2PPRE2_DIV2;
     RCC->D3CFGR = RCC_D3CFGR_D3PPRE_DIV2;
 
+    if (!hse) {
+        RCC->CR &= ~RCC_CR_HSIDIV; /* guarantee 64 MHz (/1) for the HSI fallback */
+        while (!(RCC->CR & RCC_CR_HSIRDY)) {
+        }
+    }
     uint32_t divm = (hse ? BOARD_HSE_HZ : BOARD_HSI_HZ) / PLL_REF_HZ;
     RCC->PLLCKSELR = (RCC->PLLCKSELR & ~(RCC_PLLCKSELR_PLLSRC | RCC_PLLCKSELR_DIVM1)) |
                      (hse ? RCC_PLLCKSELR_PLLSRC_HSE : RCC_PLLCKSELR_PLLSRC_HSI) |

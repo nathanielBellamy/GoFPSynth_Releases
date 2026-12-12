@@ -60,28 +60,29 @@ typedef enum {
 #define PARAM_FLAG_DEF_INST  0x08u /* default index = the instance                    */
 #define PARAM_FLAG_PANEL     0x10u /* panel state (which out is shown): saved, not automatable */
 #define PARAM_FLAG_NOTE      0x20u /* numeric, shown as a note name (C4 = 60)          */
+#define PARAM_FLAG_SIGNED    0x40u /* underlying config field is int8_t                */
+#define PARAM_FLAG_COND      0x80u /* trig condition: k_conds[0..AB-1], then A:B pairs */
 
 typedef struct param_desc param_desc_t;
 struct param_desc {
     uint16_t id;            /* first instance's ID; stable forever             */
-    const char *key;        /* stable script name, e.g. "part.inversion"       */
-    const char *name;       /* "Inversion" (NULL with MR_PARAM_NO_LONG_NAMES)    */
-    const char *short_name; /* <= 8 chars, for the 128x64 screen               */
+    uint16_t offset;        /* offsetof the field in its base struct           */
     uint8_t scope;          /* param_scope_t                                   */
     uint8_t apply;          /* param_apply_t                                   */
     uint8_t flags;          /* PARAM_FLAG_*                                    */
     uint8_t count;          /* values: index 0..count-1                        */
-    int16_t lo, step;       /* numeric display: lo + index * step              */
-    const char *suffix;     /* "%", " ms", " st"... (numeric only)             */
-    const char *const *labels; /* list: count names (NULL = numeric)           */
-    uint8_t def;            /* default index (PLATFORM params; others: from the defaults) */
-    /* Where the value lives (not PLATFORM). Generic: a uint8_t/int8_t field. */
-    uint8_t base;           /* PARAM_BASE_* (params.c)                         */
-    uint16_t offset;        /* offsetof the field in its base struct           */
-    bool is_signed;
-    /* Custom mappings (e.g. "Plays" <-> a tone mask); override base/offset. */
-    uint8_t (*get)(const app_config_t *cfg, uint8_t inst);
-    void (*set)(app_config_t *cfg, uint8_t inst, uint8_t index);
+    int8_t lo, step;        /* numeric display: lo + index * step              */
+    uint8_t labels;         /* list ID (params.c); 0 = numeric                 */
+    uint8_t base : 4;       /* PARAM_BASE_* / PARAM_CUSTOM_* (params.c)        */
+    uint8_t suffix : 3;     /* PARAM_SFX_* (params.c, numeric only)            */
+    uint8_t def : 1;        /* default index (PLATFORM params; others: from the defaults) */
+#ifndef MR_PARAM_NO_KEYS
+    const char *key;        /* stable script name, e.g. "part.inversion"       */
+#endif
+#ifndef MR_PARAM_NO_LONG_NAMES
+    const char *name;       /* "Inversion"                                     */
+#endif
+    const char *short_name; /* <= 8 chars, for the 128x64 screen               */
 };
 
 /* The table, in ID order. */
@@ -121,6 +122,7 @@ size_t param_title(const param_desc_t *d, uint8_t inst, char *buf, size_t cap);
 bool app_set_param(app_t *app, uint16_t id, uint8_t index);
 uint8_t app_get_param(const app_t *app, uint16_t id);
 
+#ifndef MR_NO_PART_PATTERNS
 /*
  * Step fields (M13f): what a knob edits on one selected pattern step (the panel, the VST3
  * step strip). Like parameters, values are indexes 0..count-1 with their own text, but
@@ -152,5 +154,6 @@ void step_field_set(chord_pat_step_t *s, uint8_t f, uint8_t index, uint32_t rate
  * pattern revision; a first note also gives the pattern its reference). */
 uint8_t app_step_field(const app_t *app, uint8_t port, uint8_t step, uint8_t f);
 void app_set_step_field(app_t *app, uint8_t port, uint8_t step, uint8_t f, uint8_t index);
+#endif /* MR_NO_PART_PATTERNS */
 
 #endif /* MR_PARAMS_H */

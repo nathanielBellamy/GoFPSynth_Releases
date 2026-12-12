@@ -4,7 +4,7 @@ A 16-part **multitimbral binaural supersaw synthesizer** built for dense detuned
 
 Runs on a portable, allocation-free **C11** core (`fb_core`) shared between the desktop **VST3 plug-in** (up to **256 chains / 128 binaural voices**) and bare-metal **STM32H753 (`NUCLEO-H753ZI`)** hardware (16 chains / 2 parts × 4 binaural voices with an automatic CPU governor).
 
-- **Download VST3 (`v1.0.0`, macOS Universal `arm64` + `x86_64`):** [`fuzz-buck-v1.0.0-macos-universal-vst3.zip`](https://github.com/nathanielBellamy/releases/releases/download/v1.0.0/fuzz-buck-v1.0.0-macos-universal-vst3.zip)
+- **Download VST3 (`v1.0.1`, macOS Universal `arm64` + `x86_64`):** [`fuzz-buck-v1.0.1-macos-universal-vst3.zip`](https://github.com/nathanielBellamy/GoFPSynth_Releases/releases/download/v1.0.1/fuzz-buck-v1.0.1-macos-universal-vst3.zip)
 - **MIDI, Mixer, Scenes & SysEx Reference:** [../docs/midi.md](../docs/midi.md)
 - **License:** [GNU GPL v3 or later](../LICENSE)
 

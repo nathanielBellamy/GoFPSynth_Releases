@@ -24,10 +24,12 @@ typedef struct {
     uint8_t pan[GROOVE_TRACKS];
     uint8_t muted, solo, playing, clock_mode;
     uint16_t tempo;
-    uint32_t revision, master_adc;
+    uint32_t revision, edit_rev, master_adc;
     int record_track;
     unsigned record_cursor;
     int cleared, loaded, saved, factory;
+    unsigned flash_busy, flash_writes, flash_erases;
+    uint8_t cur_slot;
     unsigned radio_flags, radio_role;
     uint8_t bt_audio;
     /* sound & drum sequencer state */
@@ -43,6 +45,8 @@ typedef struct {
 } fake_fm1_t;
 
 extern fake_fm1_t fake_fm1;
+extern uint8_t fake_fm1_flash[GROOVE_FLASH_BYTES];
 void fake_fm1_reset(void);
+void fake_fm1_reboot(void);
 
 #endif

@@ -238,6 +238,8 @@ static void test_board_export(void)
     mr_plugin_board_config(&cfg, values, PARAM_ID_END, dests, 3);
     CHECK_EQ(cfg.route[0].out_mask, 0xFFFF); /* all 16 parts */
     CHECK(cfg.route[0].chord_enabled && cfg.dir[0] == PORT_IN && cfg.dir[8] == PORT_OUT && cfg.dir[9] == PORT_OFF);
+    CHECK_EQ(cfg.clock_mode, CLOCK_FOLLOW);
+    CHECK_EQ(cfg.clock_in_port, 0);
     CHECK_EQ(cfg.dest_count, 3);
     CHECK_EQ(cfg.dest[1].port, 4);
     CHECK_EQ(cfg.dest[1].channel, 9);
@@ -273,6 +275,7 @@ static void test_board_export(void)
     CHECK_EQ(got->chord.parts[1].octave, -2);
     CHECK_EQ(got->chord.pat_reset, 2);
     CHECK_EQ(got->chord.mode, CHORD_MODE_FINGERED);
+    CHECK_EQ(got->clock_mode, CLOCK_FOLLOW);
     CHECK_EQ(app_pattern(&fake_app, 2)->steps[5].vel, 77);
     CHECK_EQ(app_pattern(&fake_app, 1)->steps[0].flags, 0); /* cleared: the dump has every part */
     CHECK_EQ(app_stats(&fake_app)->patterns_dropped, 0);

@@ -11,6 +11,7 @@
 
 #include "mr_plugin.h"
 #include "mr_scenes.h"
+#include "mr_song.h"
 
 #define MR_SCENE_PLUG_EVENTS 2048
 
@@ -26,8 +27,12 @@ typedef struct {
     uint8_t retrigger;   /* bit 0/1 = replay held input keys after scene reload */
     uint8_t in_held[16][MIDI_NOTE_COUNT]; /* currently held input key velocity (0 = up) */
     uint32_t pat_rev_seen[2];
+    mr_song_t song; /* Song Patterns, Chaining & Live P-Locks (drives both Scene A & B) */
+    bool solo_was_active;
+    uint8_t solo_held[MR_PLUGIN_OUTS][16][MIDI_NOTE_COUNT / 8]; /* Solo Thru held notes */
     mr_plugin_event_t tmp[2][MR_SCENE_PLUG_EVENTS];
     mr_plugin_event_t rein[MR_SCENE_PLUG_EVENTS];
+    mr_plugin_event_t solo_out[MR_SCENE_PLUG_EVENTS];
 } mr_scene_plugin_t;
 
 /* Initialize with caller-owned `slots[MR_SCENE_COUNT]` (all 16 initialized to plugin defaults). */
@@ -67,5 +72,13 @@ uint32_t mr_scene_plugin_process(mr_scene_plugin_t *sp, const mr_plugin_event_t 
                                  uint32_t n_samples, mr_plugin_event_t *out, uint32_t max_out);
 
 uint32_t mr_scene_plugin_sounding_count(const mr_scene_plugin_t *sp);
+
+/* Song Engine access & helpers (plan/05). Call on the audio thread between process calls. */
+mr_song_t *mr_scene_plugin_song(mr_scene_plugin_t *sp);
+const mr_song_t *mr_scene_plugin_song_c(const mr_scene_plugin_t *sp);
+/* Snapshot a chord from a single root note using the active scene's chord detector + memory. */
+void mr_scene_plugin_snapshot_root(const mr_scene_plugin_t *sp, uint8_t root, uint8_t vel, chord_harmony_t *out);
+void mr_scene_plugin_song_rec_start(mr_scene_plugin_t *sp, uint8_t pat);
+void mr_scene_plugin_song_rec_stop(mr_scene_plugin_t *sp, bool auto_play);
 
 #endif /* MR_SCENE_PLUGIN_H */

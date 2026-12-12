@@ -68,7 +68,7 @@ cd ../../..
 cd midi-ranger
 cmake --preset vst3-release
 cmake --build --preset vst3-release
-ctest --preset vst3-debug   # or: ctest --test-dir build/vst3-release --output-on-failure
+ctest --test-dir build/vst3-release --output-on-failure
 ```
 Built bundle: `midi-ranger/build/vst3-release/VST3/Release/midi-ranger.vst3`
 
@@ -89,12 +89,12 @@ To build macOS Universal binaries targeting macOS 11.0+ without modifying `~/Lib
 cmake -S . -B build/vst3-universal -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DGF_BUILD_VST3=ON \
-  -DGF_SANITIZE=OFF \
+  -DSMTG_CREATE_PLUGIN_LINK=OFF -DGF_SANITIZE=OFF \
   -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
   -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
 cmake --build build/vst3-universal
 ```
-(Run the same flags with `-S midi-ranger -DMR_BUILD_VST3=ON -DMR_SANITIZE=OFF` for `midi-ranger.vst3`.)
+(Run the same flags in a separate build directory with `-S midi-ranger -DMR_BUILD_VST3=ON -DMR_SANITIZE=OFF` for `midi-ranger.vst3`.)
 
 ---
 
@@ -132,7 +132,7 @@ cmake --build --preset stm32-release --target flash
 
 Midi Ranger's FM-1 firmware builds on M-VAVE's official **FM1 Open V14** (`4c7496daac04a95ff10d1afdcc8f9ead2dbabc41`, GPLv3 + FM1 SDK linking exception).
 
-The complete, self-contained source tree used to produce the published `v1.0.0` FM-1 `.fwsc` binary and browser workbench is also distributed directly as [`midi-ranger-fm1-v1.0.0-source.tar.gz`](https://github.com/nathanielBellamy/releases/releases/download/v1.0.0/midi-ranger-fm1-v1.0.0-source.tar.gz).
+The complete, self-contained source tree used to produce the published `v1.0.1` FM-1 `.fwsc` binary and browser workbench is also distributed directly as [`midi-ranger-fm1-v1.0.1-source.tar.gz`](https://github.com/nathanielBellamy/GoFPSynth_Releases/releases/download/v1.0.1/midi-ranger-fm1-v1.0.1-source.tar.gz).
 
 ### Staging and Native Host Testing (macOS / Linux)
 ```sh
@@ -141,7 +141,7 @@ git clone https://github.com/m-vave/fm1_open.git midi-ranger/third_party/fm1_ope
 git -C midi-ranger/third_party/fm1_open checkout 4c7496daac04a95ff10d1afdcc8f9ead2dbabc41
 
 cd midi-ranger
-# Host unit tests including FM-1 4-menu UI tests
+# Host unit tests including FM-1 five-menu UI tests
 cmake --preset host && cmake --build --preset host && ctest --preset host
 
 # Stage patched FM1 Open + Midi Ranger tree and run native end-to-end audio test
@@ -150,10 +150,8 @@ CC=clang src/platform/fm1/e2e/run_e2e.sh build/fm1/staged build/fm1/e2e
 ```
 
 ### Compiling the `.fwsc` Image (Windows + JieLi PI32 Toolchain 2.5.3)
-FM1 Open compiles with JieLi's Windows PI32 toolchain (`2.5.3`). Inside the staged tree (or an unpacked `midi-ranger-fm1-v1.0.0-source.tar.gz`):
+FM1 Open compiles with JieLi's Windows PI32 toolchain (`2.5.3`). Inside the staged tree (or an unpacked `midi-ranger-fm1-v1.0.1-source.tar.gz`):
 ```powershell
-./sdk/Build.ps1 -Package -Toolchain C:\JL\pi32 -SourceUrl "https://github.com/nathanielBellamy/releases/releases/download/v1.0.0/midi-ranger-fm1-v1.0.0-source.tar.gz"
+./sdk/Build.ps1 -Package -Toolchain C:\JL\pi32 -SourceUrl "https://github.com/nathanielBellamy/GoFPSynth_Releases/releases/download/v1.0.1/midi-ranger-fm1-v1.0.1-source.tar.gz"
 ```
 This produces `build/dx7/generated/FM1_OFFICIAL_OPEN.fwsc` and the self-contained Web MIDI flasher `build/official-web/FM1-Official-Open-Source.html`.
-
-> **Flash-budget note:** The FM-1 application image is capped at 453,921 bytes. The prebuilt `v1.0.0` FM-1 firmware is built from the exact `v1.0.0` core prior to the multi-note Harmony arp addition (which adds ~1.3 KB past the FM-1 flash ceiling); the corresponding buildable source tree is published in `midi-ranger-fm1-v1.0.0-source.tar.gz`.

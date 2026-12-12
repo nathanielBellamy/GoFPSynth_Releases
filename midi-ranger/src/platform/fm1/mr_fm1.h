@@ -34,10 +34,13 @@
 #include <stdint.h>
 
 #include "app.h"
+#include "mr_song.h"
 
 #define MR_FM1_TRACKS 8       /* the FM-1's tracks: 7 synth voices + 1 drum machine */
 #define MR_FM1_SYNTH_VOICES 7 /* tracks 0..6: dedicated synth voices (DX7, 303, PSG, Pluck) */
 #define MR_FM1_DRUM_TRACK 7   /* track 7 (channel 10): dedicated 11-voice 808 drum machine */
+#define MR_FM1_PARTS 6        /* parts 1..6 conduct synth voices 1..6 (channels 1..6) */
+#define MR_FM1_SOLO_TRACK 6   /* synth voice 7 (channel 7): the Live Solo voice (plan/05) */
 #define MR_FM1_IN_PORT 0
 #define MR_FM1_PORT_INTERNAL 1 /* the FM-1's own engine: its tracks, picked by channel */
 #define MR_FM1_PORT_USB 2      /* USB MIDI out */
@@ -45,11 +48,12 @@
 #define MR_FM1_OUT_PORTS 3     /* ports 1..3 */
 #define MR_FM1_OMNI 16 /* conductor channel: every channel */
 
-/* The default synth ensemble: parts 0..6 play synth voices 0..6 (tracks 1..7).
- * Track 8 (channel 10) is the dedicated 808 drum machine, sequenced on the FM-1. */
+/* The default synth ensemble: parts 0..5 play synth voices 0..5 (tracks 1..6).
+ * Voice 7 (track 7, channel 7) is the Live Solo voice: while a song plays, the keys
+ * play it directly. Track 8 (channel 10) is the 808 drum machine, sequenced on the FM-1. */
 enum {
     MR_FM1_BASS_1 = 0, MR_FM1_BASS_2, MR_FM1_PAD_1, MR_FM1_PAD_2,
-    MR_FM1_LEAD_1, MR_FM1_LEAD_2, MR_FM1_PLUCK_1
+    MR_FM1_ARP_LEAD, MR_FM1_PLUCK_1
 };
 
 /* Where a message came from. 0..2 are the FM-1 SDK's FM1_MIDI_DIN/USB/BLE. */
@@ -57,14 +61,6 @@ enum { MR_FM1_SRC_DIN = 0, MR_FM1_SRC_USB = 1, MR_FM1_SRC_BLE = 2, MR_FM1_SRC_KE
 
 /* Messages queued from the routing task (power of two). */
 #define MR_FM1_QUEUE 256u
-/* Conductor-track notes queued from the audio interrupt (power of two). */
-#define MR_FM1_SEQ_QUEUE 64u
-#define MR_FM1_SEQ_RELEASE 0xFFu /* mr_fm1_seq_note "note": release everything it holds */
-/* Code that runs in the FM-1's audio interrupt must sit in RAM (FM1_AUDIO_CODE); the
- * FM-1 build defines this before compiling mr_fm1.c (stage.sh's unity.inc). */
-#ifndef MR_FM1_AUDIO_CODE
-#define MR_FM1_AUDIO_CODE
-#endif
 /* FM1 Open hands over SysEx frames of at most 1024 bytes. */
 #define MR_FM1_SYSEX_MAX 1024u
 
@@ -95,6 +91,9 @@ typedef struct {
     int (*send)(void *ctx, uint8_t link, const uint8_t *msg, uint8_t len);
     /* The links that can send now: bit MR_FM1_SRC_* (fm1_midi_ready_ports). May be NULL. */
     unsigned (*ready)(void *ctx);
+    /* A song pattern's 808 drum mutes (11 bits) override the mixer's (on) or not (off).
+     * Control task, from mr_fm1_poll. May be NULL. */
+    void (*drum_mute)(void *ctx, bool on, uint16_t mask);
 } mr_fm1_board_t;
 
 typedef struct {
@@ -105,7 +104,6 @@ typedef struct {
     uint32_t post_failed;  /* engine queue full: message lost (the core counts it too) */
     uint32_t not_posted;   /* system / SysEx output: the engine has no use for it (yet) */
     uint32_t send_failed;  /* USB / BLE out offline or full (that channel gets an all-notes-off) */
-    uint32_t seq_full;     /* conductor-track notes lost: the queue was full */
 } mr_fm1_stats_t;
 
 typedef struct {
@@ -136,14 +134,15 @@ typedef struct {
     /* The part the panel edits ("edit.part", 0-based). */
     uint8_t edit_part;
 
-    /* Conductor track (sequencing midi-ranger): notes FM1 Open's sequencer plays on one
-     * track, audio interrupt -> control task. note | velocity << 8 (0 = off). */
-    struct {
-        uint16_t data[MR_FM1_SEQ_QUEUE];
-        volatile uint32_t write; /* producer (audio) only */
-        volatile uint32_t read;  /* consumer only */
-    } seq;
-    uint8_t seq_held[16]; /* conductor-track notes the core holds: bit n of [n / 8] */
+    /* Song patterns & chain (plan/05): plays through the core's song harmony. */
+    mr_song_t song;
+    /* Keys the core holds (bit n of in_held[ch][n/8]): released into it when the song
+     * takes the keys for the Solo voice. */
+    uint8_t in_held[16][16];
+    /* Solo notes sounding on (solo_port, solo_ch): turned off when the song stops. */
+    uint8_t solo_held[16];
+    uint8_t solo_port, solo_ch;
+    bool solo_active;
 
     /* Notes we've turned on and not off, per OUT port (1..3): bit n of sounding[port - 1][ch][n/8]. */
     uint8_t sounding[MR_FM1_OUT_PORTS][16][16];
@@ -155,9 +154,9 @@ typedef struct {
     mr_fm1_stats_t stats;
 } mr_fm1_t;
 
-/* Default config for the FM-1: port 0 IN -> all 16 parts, chords on, parts 1..7 ->
- * Internal on synth voices 1..7 (channels 1..7), 8..16 nowhere (available for USB/BLE),
- * the 7-voice synth ensemble (MR_FM1_BASS_1..MR_FM1_PLUCK_1), internal clock started
+/* Default config for the FM-1: port 0 IN -> all 16 parts, chords on, parts 1..6 ->
+ * Internal on synth voices 1..6 (channels 1..6), 7..16 nowhere (available for USB/BLE),
+ * the 6-voice synth ensemble (MR_FM1_BASS_1..MR_FM1_PLUCK_1), internal clock started
  * and stopped by the FM-1's PLAY. Track 8 (channel 10) is the 808 drum machine. */
 void mr_fm1_default_config(app_config_t *cfg);
 
@@ -185,24 +184,26 @@ void mr_fm1_poll(mr_fm1_t *f);
 void mr_fm1_all_notes_off(mr_fm1_t *f);
 
 /* Bypass on: the core restarts (nothing held, nothing sounding) and every input is left
- * to the FM-1 until bypass goes off. Patterns and settings stay. Control task. */
+ * to the FM-1 until bypass goes off; the song turns off. Settings stay. Control task. */
 void mr_fm1_set_bypass(mr_fm1_t *f, bool on);
 
-/* A note FM1 Open's sequencer plays on the conductor track (velocity 0 = off), or
- * MR_FM1_SEQ_RELEASE when that track resets (Stop). Audio interrupt: queues only. */
-/* Everything off: the core restarts (keeps settings + patterns), our notes are released. */
+/* Everything off: the song stops, the core restarts (keeps settings), our notes are
+ * released. */
 void mr_fm1_panic(mr_fm1_t *f);
 
-MR_FM1_AUDIO_CODE bool mr_fm1_seq_note(mr_fm1_t *f, uint8_t note, uint8_t velocity);
-
-/* Release what the conductor track holds now (control task; e.g. it stops being the
- * conductor). */
-void mr_fm1_seq_release(mr_fm1_t *f);
-
 /* Parameters (R6) for the panel: the core's, plus the platform ones the FM-1 owns
- * ("edit.part", "bypass"). */
+ * ("edit.part", "bypass"). A song's P-locks: get reads what plays (the lock armed for
+ * recording, else the engine's value); set records a lock while one is armed, else
+ * edits the Base Rig. */
 uint8_t mr_fm1_param_get(const mr_fm1_t *f, uint16_t id);
 void mr_fm1_param_set(mr_fm1_t *f, uint16_t id, uint8_t index);
+/* Edit the Base Rig even while a P-lock is armed (UI-driven solos, not the player's). */
+void mr_fm1_param_set_base(mr_fm1_t *f, uint16_t id, uint8_t index);
+
+/* The settings to save: the core's, with the song's P-locks put back to the Base Rig. */
+void mr_fm1_base_config(const mr_fm1_t *f, app_config_t *out);
+/* Load settings (a saved state, a factory reset): the song re-sends its locks on top. */
+void mr_fm1_apply_settings(mr_fm1_t *f, const app_config_t *cfg);
 
 /* Destinations (the panel's Dest page): app_dest_toggle / app_dest_octave applied
  * with app_set_dests (sounding notes are released first). Control task. */

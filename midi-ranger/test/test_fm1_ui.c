@@ -1,7 +1,8 @@
 /*
  * Host tests for the 4-menu FM-1 UI (src/platform/fm1/ui/fm1_ui.c):
- *   - FX + GLO cycles Midi-Ranger -> Voice -> Drum -> Mix without misfires
- *   - Track layout invariant: Tracks 1..7 = Synth Voices, Track 8 = 808 Drum Machine
+ *   - FX + GLO cycles Midi-Ranger -> Song -> Voice -> Drum -> Mix without misfires
+ *   - Track layout invariant: Tracks 1..7 = Synth Voices (1..6 conducted, 7 the Live Solo
+ *     voice), Track 8 = 808 Drum Machine
  *   - Midi-Ranger: Part enable/disable, engine & FM-1 preset selection, Dest routing,
  *     and isolated synth-part Edit-Solo (drums continue sounding)
  *   - Voice: raw 27-key audition, DX7 operator/mode/ADSR/LFO/FX editing, EDIT+black keys,
@@ -11,6 +12,7 @@
  *   - Mix: all 18 voices (Synth 1..7 + Drum 1..11), Mute/Solo keys + LEDs, Gain, CC 10 Pan,
  *     DX7 modulator brightness Cutoff, and Master FX
  *   - Button & key LED backlights across all menus
+ *   - Song (plan/05): a pattern's 808 drum mutes, P-locks kept out of the autosave
  */
 #include <stdio.h>
 #include <string.h>
@@ -19,13 +21,14 @@
 #include "midi_ranger/mr_fm1.h"
 #include "midi_ranger/mr_fm1_glue.h"
 #include "midi_ranger/params.h"
+#include "midi_ranger/settings.h"
 #include "test.h"
 
 int g_test_failures;
 int g_test_checks;
 
 enum { OCT_DOWN, OCT_UP, FX, SCL, ENV, LFO, EDIT, GLO, HOME, SAVE, ARP, SEQ, PLAY, REC };
-enum { M_RANGER, M_VOICE, M_DRUM, M_MIX };
+enum { M_RANGER, M_SONG, M_VOICE, M_DRUM, M_MIX };
 enum { ENC_SELECT = 0, ENC_ALGO = 1, ENC_K1 = 2, ENC_K2 = 3, ENC_K3 = 4, ENC_K4 = 5, ENC_PRESETS = 6 };
 #define KEY_C4 7
 
@@ -107,12 +110,8 @@ static int note_ons(uint8_t ch, int note, int from)
 
 static int row_has(const char *text)
 {
-    for (unsigned r = 0; r < 15; r++) {
-        char line[21];
-        memcpy(line, fm1_ui_row(r), 20);
-        line[20] = 0;
-        if (strstr(line, text)) return 1;
-    }
+    for (unsigned r = 0; r < 15; r++)
+        if (strstr(fm1_ui_row(r), text)) return 1;
     return 0;
 }
 
@@ -154,10 +153,16 @@ static void test_ui_boots_and_sanitizes_tracks(void)
     screenshot("menu1-ranger-part");
 }
 
-static void test_ui_fx_glo_cycles_four_menus(void)
+static void test_ui_fx_glo_cycles_five_menus(void)
 {
     boot();
     CHECK_EQ(fm1_ui_menu(), M_RANGER);
+
+    press_fx_glo();
+    CHECK_EQ(fm1_ui_menu(), M_SONG);
+    CHECK(row_has("SONG:PLAY"));
+    CHECK(led_on(SEQ));
+    screenshot("menu2-song");
 
     press_fx_glo();
     CHECK_EQ(fm1_ui_menu(), M_VOICE);
@@ -185,15 +190,21 @@ static void test_ui_fx_glo_cycles_four_menus(void)
 static void test_ui_ranger_parts_presets_dest_and_solo(void)
 {
     boot();
-    /* Hold C4: conducts Parts 1..7 (Synth Voices 1..7), never Ch 10 drums */
+    /* Hold C4: conducts Parts 1..6 (Synth Voices 1..6), never Voice 7 (Solo) or Ch 10 drums */
     key(KEY_C4, 1);
     run(200);
     CHECK(led_on(14 + KEY_C4)); /* played key LED lights up! */
     CHECK_EQ(note_ons(0, 36, 0), 1);
     CHECK(note_ons(2, -1, 0) == 3);
     CHECK_EQ(note_ons(9, -1, 0), 0);
+    CHECK_EQ(note_ons(6, -1, 0), 0);
     key(KEY_C4, 0);
     run(20);
+    /* The part selector stops at Part 6 (Parts 7..16 only on the Dest page) */
+    turn(ENC_SELECT, 12);
+    CHECK_EQ(mr_fm1_glue()->edit_part, MR_FM1_PARTS - 1);
+    turn(ENC_SELECT, -12);
+    CHECK_EQ(mr_fm1_glue()->edit_part, 0);
 
     /* Disable Part 1 with K1 left (or ARP tap), re-enable with K1 right */
     turn(ENC_K1, -1);
@@ -238,14 +249,15 @@ static void test_ui_ranger_parts_presets_dest_and_solo(void)
     CHECK_EQ(note_ons(2, -1, at), 3);
     key(KEY_C4, 0);
 
-    /* ALGO steps through 4-knob Midi-Ranger pages; FX tap opens DEST routing */
-    turn(ENC_ALGO, 2);
+    /* ALGO steps through 4-knob Midi-Ranger pages (PART -> DETECT -> VOICE 1 -> VOICE 2 -> RHYTHM); FX tap opens DEST routing */
+    turn(ENC_ALGO, 3);
     settle();
     CHECK(row_has("MR:VOICE 2"));
+    CHECK(led_on(EDIT));
     turn(ENC_ALGO, 1);
     settle();
     CHECK(row_has("MR:RHYTHM"));
-    CHECK(led_on(EDIT));
+    CHECK(led_on(ENV));
     screenshot("menu1-ranger-rhythm");
 
     tap(FX);
@@ -257,7 +269,7 @@ static void test_ui_ranger_parts_presets_dest_and_solo(void)
 
     /* Switching menu via FX+GLO auto-clears Edit-Solo! */
     press_fx_glo();
-    CHECK_EQ(fm1_ui_menu(), M_VOICE);
+    CHECK_EQ(fm1_ui_menu(), M_SONG);
     CHECK_EQ(led_on(GLO), 0);
     for (unsigned p = 0; p < 16; ++p)
         CHECK_EQ(mr_fm1_param_get(mr_fm1_glue(), (uint16_t)(PARAM_ID_PART_SOLO + p)), 0);
@@ -266,6 +278,7 @@ static void test_ui_ranger_parts_presets_dest_and_solo(void)
 static void test_ui_voice_raw_audition_dx7_and_solo(void)
 {
     boot();
+    press_fx_glo(); /* M_SONG */
     press_fx_glo(); /* M_VOICE */
     CHECK_EQ(fm1_ui_menu(), M_VOICE);
 
@@ -336,6 +349,7 @@ static void test_ui_voice_raw_audition_dx7_and_solo(void)
 static void test_ui_drum_sequencer_pads_and_solo(void)
 {
     boot();
+    press_fx_glo(); /* M_SONG */
     press_fx_glo(); /* M_VOICE */
     press_fx_glo(); /* M_DRUM */
     CHECK_EQ(fm1_ui_menu(), M_DRUM);
@@ -395,6 +409,7 @@ static void test_ui_drum_sequencer_pads_and_solo(void)
 static void test_ui_mix_18_voices_pan_cutoff_and_master_fx(void)
 {
     boot();
+    press_fx_glo();
     press_fx_glo();
     press_fx_glo();
     press_fx_glo(); /* M_MIX */
@@ -479,7 +494,9 @@ static void test_ui_project_ble_and_slim_build(void)
     CHECK_EQ(fm1_ui_menu(), M_RANGER);
 
     /* Verify slim FM-1 compile flags */
-    CHECK(param_at(0)->name == NULL);
+#ifndef MR_PARAM_NO_LONG_NAMES
+#error "FM-1 UI test should build with MR_PARAM_NO_LONG_NAMES"
+#endif
     CHECK(param_by_key("panic") == NULL);
     CHECK(param_by_key("rec") == NULL);
 }
@@ -535,17 +552,372 @@ static void test_ui_oct_combo_toggles_hold(void)
     CHECK_EQ(app_harmony(&mr->app)->count, 0);
 }
 
+static void test_ui_ranger_scl_detect_and_diatonic(void)
+{
+    boot();
+    mr_fm1_t *mr = mr_fm1_glue();
+    CHECK(row_has("MR:PART"));
+    CHECK(row_has("CASIO"));
+
+    /* SCL tap opens MR:DETECT (global chord mode / key / scale / reach) and lights SCL LED */
+    tap(SCL);
+    settle();
+    CHECK(row_has("MR:DETECT"));
+    CHECK(row_has("GLOBAL"));
+    CHECK(led_on(SCL));
+
+    /* SELECT does not silently shift edit_part while on global pages */
+    uint8_t prev_part = mr->edit_part;
+    turn(ENC_SELECT, 2);
+    CHECK_EQ(mr->edit_part, prev_part);
+
+    /* K1 -> Diatonic (index 2), K2 -> D (index 2), K3 -> Minor (index 1) */
+    turn(ENC_K1, 2);
+    turn(ENC_K2, 2);
+    turn(ENC_K3, 1);
+    settle();
+    CHECK_EQ(app_config(&mr->app)->chord.mode, CHORD_MODE_DIATONIC);
+    CHECK_EQ(app_config(&mr->app)->chord.key, 2);
+    CHECK_EQ(app_config(&mr->app)->chord.scale, CHORD_SCALE_MINOR);
+    CHECK(row_has("DIAT D MIN"));
+    screenshot("menu1-ranger-detect");
+
+    /* Single key D4 in D Minor Diatonic produces a D minor triad (intervals 0, 3, 7), not Casio major */
+    key(KEY_C4 + 2, 1);
+    run(40);
+    const chord_harmony_t *h = app_harmony(&mr->app);
+    CHECK_EQ(h->count, 3);
+    CHECK_EQ(h->root, 62);
+    CHECK_EQ(h->intervals[1], 3);
+    CHECK_EQ(h->intervals[2], 7);
+    key(KEY_C4 + 2, 0);
+    run(20);
+
+    /* Second SCL tap returns to MR:PART, which still shows the active mode/key/scale when idle */
+    tap(SCL);
+    settle();
+    CHECK(row_has("MR:PART"));
+    CHECK(led_on(HOME));
+    CHECK(row_has("DIAT D MIN"));
+    screenshot("menu1-ranger-part-diatonic");
+
+    /* Updated shortcut pairs: EDIT (VOICE 1/2), ENV (RHYTHM/FEEL), LFO (CHANCE/RANDOM) */
+    tap(EDIT);
+    settle();
+    CHECK(row_has("MR:VOICE 1"));
+    CHECK(led_on(EDIT));
+    tap(EDIT);
+    settle();
+    CHECK(row_has("MR:VOICE 2"));
+
+    tap(ENV);
+    settle();
+    CHECK(row_has("MR:RHYTHM"));
+    CHECK(led_on(ENV));
+    tap(ENV);
+    settle();
+    CHECK(row_has("MR:FEEL"));
+
+    tap(LFO);
+    settle();
+    CHECK(row_has("MR:CHANCE"));
+    CHECK(led_on(LFO));
+    tap(LFO);
+    settle();
+    CHECK(row_has("MR:RANDOM"));
+}
+
+static void test_ui_live_autosave_survives_power_cycle(void)
+{
+    boot();
+    mr_fm1_t *mr = mr_fm1_glue();
+
+    /* Clean boot with no edits must never erase or write flash */
+    run(2500);
+    CHECK_EQ(fake_fm1.flash_writes, 0U);
+    CHECK_EQ(fake_fm1.flash_erases, 0U);
+
+    /* Edit Midi-Ranger: Diatonic Eb Dorian + Reach Inversion + Part 1 Arp up */
+    tap(SCL);
+    turn(ENC_K1, 2); /* Diatonic */
+    turn(ENC_K2, 3); /* Eb */
+    turn(ENC_K3, 2); /* Dorian */
+    turn(ENC_K4, 1); /* Reach: Inversion */
+    tap(ENV);        /* MR:RHYTHM */
+    turn(ENC_K1, 1); /* Part 1: Arp up */
+
+    /* Edit FM-1 Drum menu: toggle BD step 2 ON, bump Kick level & Tempo */
+    press_fx_glo(); /* SONG */
+    press_fx_glo(); /* VOICE */
+    press_fx_glo(); /* DRUM */
+    key(white_keys[1], 1);
+    key(white_keys[1], 0);
+    turn(ENC_K1, 25); /* Kick level: 70 -> 95 */
+    turn(ENC_K4, 12); /* Tempo: 120 -> 132 */
+
+    /* Edit Mix: V1 Gain 90 -> 105, Pan 64 -> 44, Mute V2 */
+    press_fx_glo(); /* MIX */
+    turn(ENC_K1, 15);
+    turn(ENC_K2, -20);
+    key(white_keys[1], 1);
+    key(white_keys[1], 0);
+
+    /* Wait past quiet debounce: both live state + live project flush once, then stay idle */
+    run(2200);
+    unsigned writes_after = fake_fm1.flash_writes;
+    CHECK(writes_after > 0U);
+    run(3000);
+    CHECK_EQ(fake_fm1.flash_writes, writes_after); /* no redundant wear */
+
+    /* Simulate full power cycle: wipe all RAM, keep fake_fm1_flash[] intact */
+    fake_fm1_reboot();
+    mr_fm1_glue_test_reset();
+    groove_screen_init();
+    CHECK_EQ(mr_fm1_persist_boot_proj(), 0);
+    settle();
+
+    mr = mr_fm1_glue();
+    CHECK_EQ(app_config(&mr->app)->chord.mode, CHORD_MODE_DIATONIC);
+    CHECK_EQ(app_config(&mr->app)->chord.key, 3);
+    CHECK_EQ(app_config(&mr->app)->chord.scale, CHORD_SCALE_DORIAN);
+    CHECK_EQ(app_config(&mr->app)->chord.reach, CHORD_REACH_INVERSION);
+    CHECK_EQ(app_config(&mr->app)->chord.parts[0].rhythm, CHORD_RHYTHM_UP);
+    CHECK_EQ(fake_fm1.tempo, 132);
+    CHECK_EQ(fake_fm1.volume[0], 105);
+    CHECK_EQ(fake_fm1.pan[0], 44);
+    CHECK((fake_fm1.muted >> 1) & 1U);
+    CHECK((groove_drum_steps(7, 0) >> 1) & 1U);
+    CHECK_EQ(fake_fm1.drum_tone[0][0], 95);
+
+    /* Ping-pong A/B power-loss resilience: edit Key -> G (writes gen 2 to sector B),
+     * then simulate power cut mid-commit on sector B -> reboot recovers gen 1 (Eb) from A! */
+    tap(SCL);
+    turn(ENC_K2, 4); /* Eb (3) -> G (7) */
+    run(2200);
+    CHECK_EQ(app_config(&mr->app)->chord.key, 7);
+    uint32_t live_state_b = GROOVE_SAMPLE_OFFSET + 4U * FM1_FLASH_SECTOR_BYTES;
+    memset(fake_fm1_flash + live_state_b + 12U, 0xFF, 4U); /* uncommit sector B */
+
+    fake_fm1_reboot();
+    mr_fm1_glue_test_reset();
+    groove_screen_init();
+    CHECK_EQ(mr_fm1_persist_boot_proj(), 0);
+    settle();
+    mr = mr_fm1_glue();
+    CHECK_EQ(app_config(&mr->app)->chord.key, 3); /* cleanly recovered Eb from sector A! */
+
+    /* Live state export (transfer kind 5) exports the exact CRC-verified state record */
+    unsigned esz = mr_fm1_ui_export_size();
+    CHECK(esz > sizeof(app_config_t) && esz <= 4096U);
+    uint8_t ebuf[4096];
+    CHECK_EQ(mr_fm1_ui_export_state(ebuf, esz), 0);
+    app_config_t decoded;
+    memcpy(&decoded, ebuf + esz - sizeof(app_config_t), sizeof decoded);
+    CHECK_EQ(decoded.chord.mode, CHORD_MODE_DIATONIC);
+    CHECK_EQ(decoded.chord.key, 3);
+}
+
+static void test_ui_save_modal_empty_slot_and_sidecar(void)
+{
+    boot();
+    mr_fm1_t *mr = mr_fm1_glue();
+
+    /* Configure Diatonic D Minor + Tempo 135 */
+    tap(SCL);
+    turn(ENC_K1, 2);
+    turn(ENC_K2, 2);
+    turn(ENC_K3, 1);
+    press_fx_glo(); press_fx_glo(); press_fx_glo(); /* DRUM */
+    turn(ENC_K4, 15); /* 120 -> 135 */
+
+    /* Press SAVE: opens directly in SAVE mode; K2 (Slot) picks empty Slot 3 -> saves cleanly! */
+    tap(SAVE);
+    settle();
+    CHECK(row_has("PROJECT"));
+    turn(ENC_K2, 2); /* Slot 1 -> Slot 3 (empty) */
+    tap(SAVE);
+    settle();
+    CHECK_EQ(fake_fm1.saved, 3);
+
+    /* Loading empty Slot 4 shows EMPTY SLOT instead of generic FAILED */
+    tap(SAVE);
+    turn(ENC_K1, -1); /* LOAD mode */
+    turn(ENC_K2, 1);  /* Slot 3 -> Slot 4 (empty) */
+    tap(SAVE);
+    settle();
+    CHECK(row_has("EMPTY SLOT"));
+
+    /* Loading Factory F (Slot 0) resets both FM-1 tempo and Midi-Ranger defaults */
+    turn(ENC_K2, -4); /* Slot 0 = F */
+    tap(SAVE);
+    settle();
+    CHECK_EQ(fake_fm1.tempo, 120);
+    CHECK_EQ(app_config(&mr->app)->chord.mode, CHORD_MODE_CASIO);
+
+    /* Loading Slot 3 restores both FM-1 project AND Midi-Ranger sidecar */
+    tap(SAVE);
+    turn(ENC_K1, -1); /* LOAD */
+    turn(ENC_K2, 2);  /* Slot 1 -> Slot 3 */
+    tap(SAVE);
+    settle();
+    CHECK_EQ(fake_fm1.tempo, 135);
+    CHECK_EQ(app_config(&mr->app)->chord.mode, CHORD_MODE_DIATONIC);
+    CHECK_EQ(app_config(&mr->app)->chord.key, 2);
+    CHECK_EQ(app_config(&mr->app)->chord.scale, CHORD_SCALE_MINOR);
+}
+
+static void test_ui_song_drum_mutes_and_base_rig(void)
+{
+    boot();
+    mr_fm1_t *mr = mr_fm1_glue();
+    enum { OCT = 36 }; /* Part 1's octave (frozen ID, test_params) */
+    uint8_t base = mr_fm1_param_get(mr, OCT);
+    mr_song_event_t ev = {0, 4u * MR_SONG_BAR_TICKS, 60, 100, 0, 3, {4, 7, 0}, 0};
+    CHECK_EQ(mr_song_pat_add_event(&mr->song, 0, &ev), 0);
+    CHECK(mr_song_lock_set(&mr->song, 0, OCT, (uint8_t)(base + 1)));
+    mr_song_lock_drum_mute(&mr->song, 0, true, 1U << 0); /* BD out */
+    mr_song_set_mode(&mr->song, MR_SONG_PATTERN);
+    tap(PLAY);
+    settle();
+    CHECK(mr->song.playing_active);
+    CHECK_EQ(fake_fm1.drum_tone[0][0], 0);  /* BD muted by the pattern */
+    CHECK(fake_fm1.drum_tone[1][0] > 0);    /* the rest play */
+    CHECK_EQ(app_get_param(&mr->app, OCT), base + 1);
+    /* Autosave / export: the Base Rig, never the lock */
+    run(2000);
+    unsigned esz = mr_fm1_ui_export_size();
+    static uint8_t ebuf[4096];
+    CHECK_EQ(mr_fm1_ui_export_state(ebuf, esz), 0);
+    app_config_t decoded;
+    memcpy(&decoded, ebuf + esz - sizeof(app_config_t), sizeof decoded);
+    CHECK_EQ(decoded.chord.parts[0].octave, app_config(&mr->app)->chord.parts[0].octave - 1);
+    /* Song off: the mixer's drums and the base come back */
+    mr_song_set_mode(&mr->song, MR_SONG_OFF);
+    settle();
+    CHECK_EQ(fake_fm1.drum_tone[0][0], 70);
+    CHECK_EQ(app_get_param(&mr->app, OCT), base);
+}
+
+static void test_ui_song_menu(void)
+{
+    boot();
+    mr_fm1_t *mr = mr_fm1_glue();
+    mr_song_t *s = &mr->song;
+    enum { KEY_UP = 14 }; /* white key 9: plays (keys 1..8 launch patterns) */
+
+    /* SEQ jumps between MIDI-RANGER and SONG */
+    tap(SEQ);
+    CHECK_EQ(fm1_ui_menu(), M_SONG);
+    settle();
+    CHECK(row_has("SONG:PLAY"));
+    CHECK(row_has("Mode"));
+
+    /* REC records a take into pattern 1: cued until the first chord, stopped transport */
+    tap(REC);
+    CHECK_EQ(s->rec_state, MR_SONG_REC_CUED);
+    key(KEY_UP, 1);
+    run(600);
+    CHECK_EQ(s->rec_state, MR_SONG_REC_RECORDING);
+    CHECK(led_on(REC));
+    key(KEY_UP, 0);
+    run(50);
+    tap(REC);
+    run(20);
+    CHECK_EQ(s->rec_state, MR_SONG_REC_IDLE);
+    CHECK(s->bank.pats[0].event_count >= 1);
+    CHECK_EQ(s->bank.pats[0].events[0].root % 12, (53 + KEY_UP) % 12);
+    settle();
+    screenshot("menu2-song-play");
+
+    /* White key 2 launches pattern 2 (Pattern mode), its LED shows patterns with chords */
+    key(white_keys[1], 1);
+    key(white_keys[1], 0);
+    CHECK_EQ(s->mode, MR_SONG_PATTERN);
+    CHECK_EQ(s->active_pat, 1); /* stopped: selected right away */
+    key(white_keys[0], 1); /* back to pattern 1: launch keys never play notes */
+    key(white_keys[0], 0);
+    int at = fake_fm1.posts;
+    run(20);
+    CHECK_EQ(note_ons(2, -1, at), 0);
+
+    /* CHAIN: K1 at the end adds the selected pattern, K2 repeats, K4 loop */
+    turn(ENC_ALGO, 1);
+    settle();
+    CHECK(row_has("SONG:CHAIN"));
+    turn(ENC_K1, 1);
+    CHECK_EQ(s->bank.chain_len, 1);
+    CHECK_EQ(s->bank.chain[0].pat, 0);
+    turn(ENC_K2, 2);
+    CHECK_EQ(s->bank.chain[0].repeats, 3);
+    turn(ENC_SELECT, 1); /* the end again: add pattern 1 once more */
+    turn(ENC_K1, 1);
+    CHECK_EQ(s->bank.chain_len, 2);
+    turn(ENC_K3, -1); /* delete it */
+    CHECK_EQ(s->bank.chain_len, 1);
+    turn(ENC_K4, 1);
+    CHECK_EQ(s->bank.chain_loop, 1);
+    settle();
+    screenshot("menu2-song-chain");
+
+    /* LOCKS: arm on pattern 1, a MIDI-RANGER knob writes a lock, not the base */
+    turn(ENC_ALGO, 1);
+    settle();
+    CHECK(row_has("SONG:LOCKS"));
+    turn(ENC_K1, 1);
+    CHECK(s->plock_armed);
+    CHECK_EQ(s->plock_pat, 0);
+    settle();
+    CHECK(row_has("PLK"));
+    uint8_t base = app_config(&mr->app)->chord.parts[0].rhythm;
+    tap(SEQ); /* MIDI-RANGER */
+    CHECK_EQ(fm1_ui_menu(), M_RANGER);
+    tap(ENV); /* MR:RHYTHM, K1 = Part 1 rhythm */
+    turn(ENC_K1, 1);
+    CHECK_EQ(app_config(&mr->app)->chord.parts[0].rhythm, base);
+    CHECK_EQ(s->bank.pats[0].lock_count, 1);
+    tap(SEQ);
+    settle();
+    screenshot("menu2-song-locks");
+    turn(ENC_K4, 1); /* the mixer's drum mutes, locked on pattern 1 */
+    CHECK(s->bank.pats[0].has_drum_mute);
+    turn(ENC_K2, -1); /* K2 shows the lock count; turned left it clears them */
+    CHECK_EQ(s->bank.pats[0].lock_count, 0);
+    CHECK(s->bank.pats[0].has_drum_mute); /* drums are K4's */
+    turn(ENC_K1, -1);
+    CHECK(!s->plock_armed);
+
+    /* The song is auto-saved and survives a power cycle */
+    mr_song_set_mode(s, MR_SONG_OFF);
+    run(2500);
+    uint8_t events = s->bank.pats[0].event_count;
+    fake_fm1_reboot();
+    mr_fm1_glue_test_reset();
+    groove_screen_init();
+    (void)mr_fm1_persist_boot_proj(); /* no project edits here: none saved */
+    settle();
+    s = &mr_fm1_glue()->song;
+    CHECK_EQ(s->bank.pats[0].event_count, events);
+    CHECK_EQ(s->bank.chain_len, 1);
+    CHECK_EQ(s->bank.chain[0].repeats, 3);
+    CHECK(s->bank.pats[0].has_drum_mute);
+}
+
 int main(void)
 {
     printf("midi-ranger FM-1 4-menu UI tests\n");
     RUN_TEST(test_ui_boots_and_sanitizes_tracks);
-    RUN_TEST(test_ui_fx_glo_cycles_four_menus);
+    RUN_TEST(test_ui_fx_glo_cycles_five_menus);
     RUN_TEST(test_ui_ranger_parts_presets_dest_and_solo);
+    RUN_TEST(test_ui_ranger_scl_detect_and_diatonic);
     RUN_TEST(test_ui_voice_raw_audition_dx7_and_solo);
     RUN_TEST(test_ui_drum_sequencer_pads_and_solo);
     RUN_TEST(test_ui_mix_18_voices_pan_cutoff_and_master_fx);
     RUN_TEST(test_ui_project_ble_and_slim_build);
     RUN_TEST(test_ui_oct_combo_toggles_hold);
+    RUN_TEST(test_ui_live_autosave_survives_power_cycle);
+    RUN_TEST(test_ui_save_modal_empty_slot_and_sidecar);
+    RUN_TEST(test_ui_song_drum_mutes_and_base_rig);
+    RUN_TEST(test_ui_song_menu);
     printf("\n%d checks, %d failures\n", g_test_checks, g_test_failures);
     return g_test_failures ? 1 : 0;
 }

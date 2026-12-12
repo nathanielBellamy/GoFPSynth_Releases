@@ -110,10 +110,10 @@ static void fm1_recover(mr_fm1_t *f)
 }
 
 /*
- * The FM-1 synth ensemble: 2 bass, 2 pad, 2 lead, 1 pluck on Synth Voices 1..7.
- * Track 8 (channel 10) is dedicated to the FM-1's 11-voice 808 drum machine and
- * its own sequencer, never driven as a midi-ranger synth part. About 11 synth
- * voices at most, well under the FM-1's ~20-voice budget.
+ * The FM-1 synth ensemble: 2 bass, 2 pad, an arp lead and a pluck on Synth Voices 1..6.
+ * Voice 7 is the Live Solo voice (the song plays the ensemble, the keys play it), track
+ * 8 (channel 10) the FM-1's 11-voice 808 drum machine with its own sequencer. About 11
+ * synth voices at most, well under the FM-1's ~20-voice budget.
  */
 void mr_fm1_default_config(app_config_t *cfg)
 {
@@ -124,70 +124,71 @@ void mr_fm1_default_config(app_config_t *cfg)
     cfg->clock_out_mask = 0;
     cfg->tempo_us_per_quarter = 500000; /* 120 BPM until the glue reports the FM-1's tempo */
     cfg->route[MR_FM1_IN_PORT].out_mask = (app_mask_t)((1u << CHORD_MAX_PARTS) - 1u); /* all 16 parts */
-    /* Parts 1..7 -> Synth Voices 1..7 (channels 1..7); 8..16: no destination yet (USB/BLE). */
-    cfg->dest_count = MR_FM1_SYNTH_VOICES;
-    for (uint8_t t = 0; t < MR_FM1_SYNTH_VOICES; t++) {
+    /* Parts 1..6 -> Synth Voices 1..6 (channels 1..6); 7..16: no destination yet (USB/BLE). */
+    cfg->dest_count = MR_FM1_PARTS;
+    for (uint8_t t = 0; t < MR_FM1_PARTS; t++) {
         cfg->dest[t] = (app_dest_t){t, MR_FM1_PORT_INTERNAL, t, 0};
     }
 
-    chord_part_t *p;
-    /* 1 Bass: the root, held, low. */
-    p = &cfg->chord.parts[MR_FM1_BASS_1];
-    p->tones = CHORD_TONE_ROOT;
-    p->max_voices = 1;
-    p->octave = -2;
-    p->low = 28; /* E1 .. D#3 */
-    p->high = 51;
-    /* 2 Bass: root and fifth, up over two octaves in 1/8. */
-    p = &cfg->chord.parts[MR_FM1_BASS_2];
-    p->tones = CHORD_TONE_ROOT | CHORD_TONE_FIFTH;
-    p->max_voices = 2;
-    p->rhythm = CHORD_RHYTHM_UP;
-    p->rate = CHORD_RATE_1_8;
-    p->span = 2;
-    p->gate = 60;
-    p->low = 36; /* C2 .. B3 */
-    p->high = 59;
-    /* 3 Pad: the chord, held, three voices around middle C. */
-    p = &cfg->chord.parts[MR_FM1_PAD_1];
-    p->max_voices = 3;
-    p->low = 52; /* E3 .. E5 */
-    p->high = 76;
-    /* 4 Pad: the upper tones, re-struck every half bar, strummed. */
-    p = &cfg->chord.parts[MR_FM1_PAD_2];
-    p->tones = CHORD_TONE_THIRD | CHORD_TONE_FIFTH | CHORD_TONE_SEVENTH;
-    p->max_voices = 3;
-    p->rhythm = CHORD_RHYTHM_CHORD;
-    p->rate = CHORD_RATE_1_2;
-    p->gate = 90;
-    p->strum_ms = 25;
-    p->low = 64; /* E4 .. E6 */
-    p->high = 88;
-    /* 5 Lead: a 1/16 arp over two octaves, high. */
-    p = &cfg->chord.parts[MR_FM1_LEAD_1];
-    p->rhythm = CHORD_RHYTHM_UP;
-    p->rate = CHORD_RATE_1_16;
-    p->span = 2;
-    p->gate = 45;
-    p->low = 72; /* C5 .. C7 */
-    p->high = 96;
-    /* 6 Lead: echoes lead 1 a dotted 1/8 later, an octave up, softer: a canon. */
-    p = &cfg->chord.parts[MR_FM1_LEAD_2];
-    p->rhythm = CHORD_RHYTHM_ECHO;
-    p->follow = MR_FM1_LEAD_1;
-    p->delay = 3; /* chord_delay_ticks: 1/8. */
-    p->transpose = 12;
-    p->level = 70;
-    /* 7 Pluck: shell chord tones descending in 1/8, mid-high register. */
-    p = &cfg->chord.parts[MR_FM1_PLUCK_1];
-    p->tones = CHORD_TONE_ROOT | CHORD_TONE_THIRD | CHORD_TONE_SEVENTH;
-    p->max_voices = 1;
-    p->rhythm = CHORD_RHYTHM_DOWN;
-    p->rate = CHORD_RATE_1_8;
-    p->span = 1;
-    p->gate = 50;
-    p->low = 60; /* C4 .. C6 */
-    p->high = 84;
+    /* 1 Bass 1, 2 Bass 2, 3 Pad 1, 4 Pad 2, 5 Arp Lead, 6 Pluck. */
+    static const struct {
+        uint8_t tones, max_voices, low, high, rhythm, rate, gate, span, strum_ms;
+        int8_t octave;
+    } defs[MR_FM1_PARTS] = {
+        {CHORD_TONE_ROOT, 1, 28, 51, CHORD_RHYTHM_HOLD, CHORD_RATE_DEFAULT, 50, 1, 0, -2},
+        {CHORD_TONE_ROOT | CHORD_TONE_FIFTH, 2, 36, 59, CHORD_RHYTHM_UP, CHORD_RATE_1_8, 60, 2, 0, 0},
+        {CHORD_TONES_ALL, 3, 52, 76, CHORD_RHYTHM_HOLD, CHORD_RATE_DEFAULT, 50, 1, 0, 0},
+        {CHORD_TONE_THIRD | CHORD_TONE_FIFTH | CHORD_TONE_SEVENTH, 3, 64, 88, CHORD_RHYTHM_CHORD, CHORD_RATE_1_2, 90, 1, 25, 0},
+        {CHORD_TONES_ALL, CHORD_MAX_VOICES, 72, 96, CHORD_RHYTHM_UP, CHORD_RATE_1_16, 45, 2, 0, 0},
+        {CHORD_TONE_ROOT | CHORD_TONE_THIRD | CHORD_TONE_SEVENTH, 1, 60, 84, CHORD_RHYTHM_DOWN, CHORD_RATE_1_8, 50, 1, 0, 0},
+    };
+    for (uint8_t i = 0; i < MR_FM1_PARTS; i++) {
+        chord_part_t *p = &cfg->chord.parts[i];
+        p->tones = defs[i].tones;
+        p->max_voices = defs[i].max_voices;
+        p->octave = defs[i].octave;
+        p->low = defs[i].low;
+        p->high = defs[i].high;
+        p->rhythm = defs[i].rhythm;
+        p->rate = defs[i].rate;
+        p->gate = defs[i].gate;
+        p->span = defs[i].span;
+        p->strum_ms = defs[i].strum_ms;
+        p->level = 70;
+    }
+}
+
+/* ---- Song host (plan/05): called only from mr_song_tick, in mr_fm1_poll ---- */
+
+static void fm1_song_harmony(void *ctx, const chord_harmony_t *h)
+{
+    mr_fm1_t *f = ctx;
+    app_set_song_harmony(&f->app, h);
+}
+
+static void fm1_song_release(void *ctx)
+{
+    mr_fm1_t *f = ctx;
+    app_release_song(&f->app);
+}
+
+static uint8_t fm1_song_get(void *ctx, uint16_t id)
+{
+    mr_fm1_t *f = ctx;
+    return app_get_param(&f->app, id);
+}
+
+/* A lock goes to the engine only; mr_fm1_base_config puts the Base Rig back for saving. */
+static void fm1_song_set(void *ctx, uint16_t id, uint8_t val)
+{
+    mr_fm1_t *f = ctx;
+    if (app_get_param(&f->app, id) != val) app_set_param(&f->app, id, val);
+}
+
+static void fm1_song_drums(void *ctx, bool on, uint16_t mask)
+{
+    mr_fm1_t *f = ctx;
+    if (f->board.drum_mute) f->board.drum_mute(f->board.ctx, on, mask);
 }
 
 void mr_fm1_init(mr_fm1_t *f, const mr_fm1_board_t *board, const app_config_t *cfg)
@@ -205,6 +206,8 @@ void mr_fm1_init(mr_fm1_t *f, const mr_fm1_board_t *board, const app_config_t *c
         cfg = &def;
     }
     app_init(&f->app, &f->hal, cfg);
+    const mr_song_host_t sh = {f, fm1_song_harmony, fm1_song_release, fm1_song_get, fm1_song_set, fm1_song_drums, NULL};
+    mr_song_init(&f->song, &sh);
 }
 
 void mr_fm1_set_bpm(mr_fm1_t *f, uint16_t bpm)
@@ -249,15 +252,97 @@ static bool for_conductor(const mr_fm1_t *f, const uint8_t *msg)
     return want >= MR_FM1_OMNI || midi_channel(msg[0]) == want;
 }
 
+/* A key-down / key-up / all-notes-off in a 16 x 128 bitmap row. */
+static void held_track(uint8_t row[16], const uint8_t *msg, size_t len)
+{
+    uint8_t type = midi_type(msg[0]);
+    if (len < 3) return;
+    uint8_t note = msg[1] & 0x7Fu, bit = (uint8_t)(1u << (note & 7u));
+    if (type == MIDI_NOTE_ON && msg[2] != 0) {
+        row[note >> 3] |= bit;
+    } else if (type == MIDI_NOTE_OFF || type == MIDI_NOTE_ON) {
+        row[note >> 3] &= (uint8_t)~bit;
+    } else if (type == MIDI_CONTROL_CHANGE && (msg[1] == MIDI_CC_ALL_NOTES_OFF || msg[1] == MIDI_CC_ALL_SOUND_OFF)) {
+        memset(row, 0, 16);
+    }
+}
+
+/* Every note of a bitmap row off (cleared), through `out`. */
+static void held_release(mr_fm1_t *f, uint8_t row[16], uint8_t ch, void (*out)(mr_fm1_t *, const uint8_t *))
+{
+    for (uint8_t i = 0; i < 16; i++) {
+        for (; row[i]; row[i] &= (uint8_t)(row[i] - 1u)) {
+            uint8_t off[3] = {(uint8_t)(MIDI_NOTE_OFF | ch), (uint8_t)(i * 8u + (uint8_t)__builtin_ctz(row[i])), 0};
+            out(f, off);
+        }
+    }
+}
+
+static void to_core(mr_fm1_t *f, const uint8_t *msg)
+{
+    for (uint8_t i = 0; i < 3; i++) app_feed(&f->app, MR_FM1_IN_PORT, msg[i]);
+}
+
+static void to_solo(mr_fm1_t *f, const uint8_t *msg)
+{
+    (void)fm1_port_write(f, f->solo_port, msg, 3);
+}
+
+/* While a song plays, the keys play the Solo voice (bank solo_port / solo_ch) instead of
+ * the core. Going in, the keys the core holds are let go (or they'd come back as a chord
+ * when the song stops); going out, the solo notes end. */
+static void solo_sync(mr_fm1_t *f)
+{
+    bool on = mr_song_is_solo_active(&f->song);
+    if (on == f->solo_active) return;
+    f->solo_active = on;
+    if (on) {
+        for (uint8_t ch = 0; ch < 16; ch++) held_release(f, f->in_held[ch], ch, to_core);
+    } else {
+        held_release(f, f->solo_held, f->solo_ch, to_solo);
+    }
+}
+
+static void solo_forward(mr_fm1_t *f, const uint8_t *msg, size_t len)
+{
+    uint8_t port = f->song.bank.solo_port, ch = f->song.bank.solo_ch & 0x0Fu;
+    if (port != f->solo_port || ch != f->solo_ch) {
+        held_release(f, f->solo_held, f->solo_ch, to_solo); /* the Solo voice moved */
+        f->solo_port = port;
+        f->solo_ch = ch;
+    }
+    if (port < MR_FM1_PORT_INTERNAL || port > MR_FM1_OUT_PORTS) return; /* Solo Off */
+    uint8_t m[3] = {(uint8_t)((msg[0] & 0xF0u) | ch), len > 1 ? msg[1] : 0u, len > 2 ? msg[2] : 0u};
+    held_track(f->solo_held, m, len);
+    (void)fm1_port_write(f, port, m, (uint8_t)len);
+}
+
+/* After the core ran: a live take records the chord it heard. */
+static void song_observe(mr_fm1_t *f)
+{
+    if (f->song.rec_state == MR_SONG_REC_IDLE) return;
+    mr_song_rec_observe(&f->song, app_harmony(&f->app), app_harmony_rev(&f->app), app_harmony_at_us(&f->app),
+                        app_transport(&f->app), f->hal.now_us(f));
+}
+
 static void feed(mr_fm1_t *f, const uint8_t *msg, size_t len)
 {
+    f->stats.in_messages++;
+    if (len <= 3 && midi_is_channel_msg(msg[0])) {
+        solo_sync(f);
+        if (f->solo_active) {
+            solo_forward(f, msg, len);
+            return;
+        }
+        held_track(f->in_held[midi_channel(msg[0])], msg, len);
+    }
     for (size_t i = 0; i < len; i++) {
         app_feed(&f->app, MR_FM1_IN_PORT, msg[i]);
     }
-    f->stats.in_messages++;
     /* Run the core at the input's own time: a Start's downbeat (tick 0) is due
      * now, and a later poll would find the transport past it. */
     app_tick(&f->app);
+    song_observe(f);
 }
 
 bool mr_fm1_midi_in(mr_fm1_t *f, uint8_t source, const uint8_t *msg, size_t len)
@@ -301,6 +386,11 @@ bool mr_fm1_sysex(mr_fm1_t *f, const uint8_t *msg, size_t len)
         msg[2] != 'M' || msg[3] != 'R') {
         return false;
     }
+    /* Song patterns / chain (cmd 05 / 06): songs are made on the FM-1 only (flash). Taken,
+     * dropped. */
+    if (msg[4] == MR_SONG_SYSEX_PAT || msg[4] == MR_SONG_SYSEX_CHAIN) {
+        return true;
+    }
     if (len > MR_FM1_SYSEX_MAX || f->sysex_len != 0) {
         f->stats.sysex_busy++;
         return true;
@@ -323,73 +413,37 @@ void mr_fm1_poll(mr_fm1_t *f)
     MR_FM1_BARRIER();
     f->queue.read = r;
 
-    r = f->seq.read;
-    w = f->seq.write;
-    MR_FM1_BARRIER();
-    for (; r != w; r++) {
-        uint16_t e = f->seq.data[r & (MR_FM1_SEQ_QUEUE - 1u)];
-        uint8_t note = (uint8_t)e, vel = (uint8_t)(e >> 8);
-        if (f->bypass) continue;
-        if (note == MR_FM1_SEQ_RELEASE) {
-            mr_fm1_seq_release(f);
-            continue;
-        }
-        note &= 0x7Fu;
-        uint8_t bit = (uint8_t)(1u << (note & 7u));
-        if (vel) f->seq_held[note >> 3] |= bit;
-        else f->seq_held[note >> 3] &= (uint8_t)~bit;
-        uint8_t m[3] = {vel ? MIDI_NOTE_ON : MIDI_NOTE_OFF, note, (uint8_t)(vel & 0x7Fu)};
-        feed(f, m, 3);
-    }
-    MR_FM1_BARRIER();
-    f->seq.read = r;
-
     fm1_recover(f);
     if (f->sysex_len) {
         feed(f, f->sysex, f->sysex_len);
+        /* New settings replaced the engine's config: the song's locks with it. */
+        if (f->song.playing_active) mr_song_engine_reset(&f->song);
         f->sysex_len = 0;
     }
+    mr_song_tick(&f->song, app_transport(&f->app), f->hal.now_us(f));
+    solo_sync(f);
     app_tick(&f->app);
-}
-
-void mr_fm1_seq_release(mr_fm1_t *f)
-{
-    for (uint8_t n = 0; n < 128; n++) {
-        if (!(f->seq_held[n >> 3] & (1u << (n & 7u)))) continue;
-        uint8_t off[3] = {MIDI_NOTE_OFF, n, 0};
-        feed(f, off, 3);
-    }
-    memset(f->seq_held, 0, sizeof f->seq_held);
-}
-
-MR_FM1_AUDIO_CODE bool mr_fm1_seq_note(mr_fm1_t *f, uint8_t note, uint8_t velocity)
-{
-    uint32_t w = f->seq.write;
-    if ((uint32_t)(w - f->seq.read) >= MR_FM1_SEQ_QUEUE) {
-        f->stats.seq_full++;
-        return false;
-    }
-    f->seq.data[w & (MR_FM1_SEQ_QUEUE - 1u)] = (uint16_t)(note | (uint16_t)velocity << 8);
-    MR_FM1_BARRIER();
-    f->seq.write = w + 1u;
-    return true;
+    song_observe(f);
 }
 
 void mr_fm1_set_bypass(mr_fm1_t *f, bool on)
 {
     if (f->bypass == on) return;
     f->bypass = on;
+    if (on) mr_song_set_mode(&f->song, MR_SONG_OFF); /* or it would play on through the core */
     mr_fm1_panic(f);
 }
 
 void mr_fm1_panic(mr_fm1_t *f)
 {
-    /* Whatever is queued or held for the conductor is stale. */
+    /* Whatever is queued for the conductor is stale. */
     f->queue.read = f->queue.write;
-    f->seq.read = f->seq.write;
-    memset(f->seq_held, 0, sizeof f->seq_held);
+    mr_song_stop(&f->song); /* its locks go back at the next poll (the restart keeps them) */
     app_config_t cfg = *app_config(&f->app);
-    app_restart(&f->app, &f->hal, &cfg); /* keeps patterns */
+    app_restart(&f->app, &f->hal, &cfg);
+    memset(f->in_held, 0, sizeof f->in_held);
+    memset(f->solo_held, 0, sizeof f->solo_held);
+    f->solo_active = false;
     mr_fm1_all_notes_off(f);
 }
 
@@ -398,7 +452,15 @@ uint8_t mr_fm1_param_get(const mr_fm1_t *f, uint16_t id)
     uint8_t inst = 0;
     const param_desc_t *d = param_find(id, &inst);
     if (!d) return 0;
-    if (d->apply != PARAM_APPLY_PLATFORM) return app_get_param(&f->app, id);
+    if (d->apply != PARAM_APPLY_PLATFORM) {
+        /* Recording P-locks: the knob turns the armed pattern's lock, wherever it plays. */
+        if (f->song.plock_armed && f->song.plock_pat < MR_SONG_MAX_PATTERNS) {
+            const mr_song_pat_t *p = &f->song.bank.pats[f->song.plock_pat];
+            int l = mr_song_lock_find(p, id);
+            if (l >= 0) return p->locks[l].value;
+        }
+        return app_get_param(&f->app, id);
+    }
     (void)inst;
     if (d->id == PARAM_ID_EDIT_PART) return f->edit_part;
     if (d->id == PARAM_ID_BYPASS) return f->bypass;
@@ -411,12 +473,37 @@ void mr_fm1_param_set(mr_fm1_t *f, uint16_t id, uint8_t index)
     const param_desc_t *d = param_find(id, &inst);
     if (!d || index >= d->count) return;
     if (d->apply != PARAM_APPLY_PLATFORM) {
-        app_set_param(&f->app, id, index);
+        /* Armed: a lock on the pattern. Else the Base Rig (a lock on it comes back on top). */
+        if (!mr_song_plock_intercept(&f->song, id, index)) app_set_param(&f->app, id, index);
     } else if (d->id == PARAM_ID_EDIT_PART) {
         f->edit_part = index < CHORD_MAX_PARTS ? index : 0;
     } else if (d->id == PARAM_ID_BYPASS) {
         mr_fm1_set_bypass(f, index != 0);
     }
+}
+
+void mr_fm1_param_set_base(mr_fm1_t *f, uint16_t id, uint8_t index)
+{
+    bool armed = f->song.plock_armed;
+    f->song.plock_armed = false;
+    mr_fm1_param_set(f, id, index);
+    f->song.plock_armed = armed;
+}
+
+void mr_fm1_base_config(const mr_fm1_t *f, app_config_t *out)
+{
+    *out = *app_config(&f->app);
+    for (uint8_t i = 0; i < f->song.active_lock_count; i++) {
+        uint8_t inst = 0;
+        const param_desc_t *d = param_find(f->song.active_locks[i].param_id, &inst);
+        if (d) param_set(d, out, inst, f->song.active_locks[i].base_val);
+    }
+}
+
+void mr_fm1_apply_settings(mr_fm1_t *f, const app_config_t *cfg)
+{
+    app_apply_settings(&f->app, cfg);
+    if (f->song.playing_active) mr_song_engine_reset(&f->song);
 }
 
 void mr_fm1_all_notes_off(mr_fm1_t *f)

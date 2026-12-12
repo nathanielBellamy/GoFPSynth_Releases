@@ -21,24 +21,21 @@ int mr_fm1_glue_sysex(const uint8_t *message, size_t bytes);
 /* Control task, every iteration: groove_midi_poll. */
 void mr_fm1_glue_poll(void);
 
-/* Audio interrupt (groove_midi_note / groove_midi_track_reset): the conductor track's
- * sequenced notes go to midi-ranger instead of MIDI out. Nonzero = taken. */
-FM1_AUDIO_CODE int mr_fm1_glue_seq_note(unsigned track, unsigned note, unsigned velocity);
-FM1_AUDIO_CODE void mr_fm1_glue_seq_reset(unsigned track);
-
-/* For the UI (control task). */
-#define MR_FM1_GLUE_NO_TRACK 0xFFu
-unsigned mr_fm1_glue_conductor(void); /* the conductor track, or MR_FM1_GLUE_NO_TRACK */
-/* Picks the conductor track: it goes to MIDI-only mode (its sequence feeds midi-ranger
- * instead of sounding); the previous one gets its mode back. */
-void mr_fm1_glue_set_conductor(unsigned track);
-
 /* FM1 Open's original groove_midi_local (renamed by the patch): posts to the
  * FM-1's tracks and mirrors to MIDI out per its LIVE OUT setting. */
 int groove_midi_local_direct(const uint8_t *message, size_t bytes);
 
+/* Live persistence & state export (control task, implemented in fm1_ui.c). */
+int mr_fm1_persist_boot_proj(void);
+unsigned mr_fm1_ui_export_size(void);
+int mr_fm1_ui_export_state(uint8_t *dst, unsigned cap);
+
 #ifdef MR_FM1_H
 mr_fm1_t *mr_fm1_glue(void); /* the instance (started on first use) */
+#endif
+
+#ifdef FM1_HOST_TEST
+void mr_fm1_glue_test_reset(void);
 #endif
 
 #endif

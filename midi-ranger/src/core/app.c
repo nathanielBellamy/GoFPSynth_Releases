@@ -496,7 +496,9 @@ static void bend_reset(app_bend_t *b)
     b->ch = APP_BEND_NO_CHANNEL;
 }
 
+#ifndef MR_NO_PART_PATTERNS
 static void rec_freeze(app_t *app, const app_input_t *in, uint8_t part, const midi_msg_t *m);
+#endif
 
 /* The chord engine renders the parts in the route's out_mask (see app_init); each goes to
  * its destinations. */
@@ -511,7 +513,9 @@ static void chord_emit(void *ctx, uint8_t part, const midi_msg_t *m)
         app->part_bend[part].notes--;
     }
     dest_deliver(app, in->port, part, m);
+#ifndef MR_NO_PART_PATTERNS
     if (REC_STATE(app) != APP_REC_IDLE) rec_freeze(app, in, part, m);
+#endif
 }
 
 /* ---- MIDI clock (M3) ------------------------------------------------------- */
@@ -526,6 +530,9 @@ static uint32_t spp_ticks(const midi_msg_t *m)
 {
     return ((uint32_t)(m->data2 & 0x7Fu) << 7 | (m->data1 & 0x7Fu)) * CLOCK_TICKS_PER_SPP;
 }
+
+#define CLOCK_INTERVAL_MIN_US (TRANSPORT_US_PER_QUARTER_MIN / 24u) /* 2500 us = 1000 BPM */
+#define CLOCK_INTERVAL_MAX_US (TRANSPORT_US_PER_QUARTER_MAX / 24u) /* 250000 us = 10 BPM */
 
 /* Incoming clock/transport. Returns true if consumed (not passed through). */
 static bool clock_input(app_t *app, uint8_t port, const midi_msg_t *m)
@@ -551,10 +558,16 @@ static bool clock_input(app_t *app, uint8_t port, const midi_msg_t *m)
     case MIDI_CLOCK:
         if (app->clock.count > 0) {
             uint32_t dt = now - app->clock.last_us;
-            /* Smooth the jitter of a DIN clock: 1/8 of each new interval. */
-            app->clock.interval_us = app->clock.count == 1 ? dt
-                                     : (app->clock.interval_us * 7u + dt) / 8u;
-            transport_set_tempo(tr, now, app->clock.interval_us * 24u);
+            if (dt > CLOCK_INTERVAL_MAX_US) {
+                /* Pause / disconnected clock: don't pollute the smoother or overflow. */
+                app->clock.count = 0;
+            } else {
+                if (dt < CLOCK_INTERVAL_MIN_US) dt = CLOCK_INTERVAL_MIN_US;
+                /* Smooth the jitter of a DIN clock: 1/8 of each new interval (rounded). */
+                app->clock.interval_us = app->clock.count == 1 ? dt
+                                         : (app->clock.interval_us * 7u + dt + 4u) / 8u;
+                transport_set_tempo(tr, now, app->clock.interval_us * 24u);
+            }
         }
         if (app->clock.count < 255) app->clock.count++;
         app->clock.last_us = now;
@@ -563,10 +576,17 @@ static bool clock_input(app_t *app, uint8_t port, const midi_msg_t *m)
         break;
     case MIDI_START: /* the next clock is the downbeat */
         app->clock.pos = 0;
+        app->clock.count = 0;
         transport_locate(tr, now, 0, 0, true);
         break;
-    case MIDI_CONTINUE: transport_set_playing(tr, true); break;
-    case MIDI_STOP: transport_set_playing(tr, false); break;
+    case MIDI_CONTINUE:
+        app->clock.count = 0;
+        transport_set_playing(tr, true);
+        break;
+    case MIDI_STOP:
+        app->clock.count = 0;
+        transport_set_playing(tr, false);
+        break;
     case MIDI_SONG_POSITION:
         app->clock.pos = spp_ticks(m);
         transport_locate(tr, now, app->clock.pos, 0, tr->playing);
@@ -614,6 +634,7 @@ static void clock_tick(app_t *app, uint32_t now)
 
 /* ---- settings by SysEx (R4) ------------------------------------------------- */
 
+#ifndef MR_NO_PART_PATTERNS
 /* One chunk of a pattern transfer (M13c): chunks arrive in order, 0..count-1, for one
  * OUT port; the last one applies the pattern. Anything else abandons the transfer. */
 static void pattern_rx(app_t *app, const uint8_t *msg, size_t len)
@@ -647,6 +668,7 @@ static void pattern_rx(app_t *app, const uint8_t *msg, size_t len)
     app_set_pattern(app, port, &pat); /* the part picks it up at its next step */
     app->patterns_applied++;
 }
+#endif
 
 /* A settings chunk (plan/04): chunks come in order; the last one applies them all. */
 static void settings_rx(app_t *app, const uint8_t *msg, size_t len)
@@ -700,7 +722,9 @@ static void sysex_capture(app_t *app, uint8_t port, uint8_t byte)
     if (byte == MIDI_SYSEX_END) {
         app->sysex_in.active = false;
         if (app->sysex_in.len > 5 && app->sysex_in.buf[4] == SETTINGS_SYSEX_PATTERN) {
+#ifndef MR_NO_PART_PATTERNS
             pattern_rx(app, app->sysex_in.buf, app->sysex_in.len);
+#endif
             return;
         }
         if (app->sysex_in.len > 5 && app->sysex_in.buf[4] == SETTINGS_SYSEX_CHUNK) {
@@ -848,22 +872,28 @@ static void init_runtime(app_t *app, const hal_t *hal, const app_config_t *cfg)
         app_input_t *in = &app->in[i];
         chord_init(&in->chord, &app->cfg.chord, &app->transport, app->cfg.route[in->port].out_mask,
                    chord_emit, in);
+#ifndef MR_NO_PART_PATTERNS
         chord_set_patterns(&in->chord, app->patterns);
+#endif
     }
+#ifndef MR_NO_PART_PATTERNS
     app->rec.state = APP_REC_IDLE; /* a recording in progress just ends */
     app->rec.scratch = false;
     app->rec.open_count = 0;
     if (app->rec.port >= CHORD_MAX_PARTS) app->rec.port = APP_NO_PART;
+#endif
 }
 
 void app_init(app_t *app, const hal_t *hal, const app_config_t *cfg)
 {
+#ifndef MR_NO_PART_PATTERNS
     memset(app->patterns, 0, sizeof app->patterns);
     app->undo_port = APP_NO_PART;
     app->pattern_rev = 0;
     memset(&app->rec, 0, sizeof app->rec);
     app->rec.port = APP_NO_PART;
     app->pattern_rx.next = 0;
+#endif
     app->settings_rx.next = 0;
     app->settings_rx.len = 0;
     app->patterns_applied = 0;
@@ -941,10 +971,29 @@ void app_apply_settings(app_t *app, const app_config_t *cfg)
     memcpy(dest_bend, app->dest_bend, sizeof dest_bend);
     memcpy(dest_bend_ch, app->dest_bend_ch, sizeof dest_bend_ch);
     transport_t tr = app->transport;
+    app_clock_state_t clk = app->clock;
+    uint8_t old_clock_mode = app->cfg.clock_mode;
+    uint8_t old_clock_in = app->cfg.clock_in_port;
+    uint32_t old_tempo = app->cfg.tempo_us_per_quarter;
     chord_shape_t memory = *app_memory(app);
     uint8_t applied = app->settings_applied;
     init_runtime(app, &app->hal, &next); /* patterns stay (R9) */
     app->transport = tr;
+    if (app->cfg.clock_mode == old_clock_mode && app->cfg.clock_in_port == old_clock_in) {
+        app->clock = clk;
+    } else {
+        uint32_t now = HAL_NOW(app);
+        uint32_t ticks = transport_ticks(&app->transport, now);
+        app->clock.was_playing = app->transport.playing;
+        app->clock.next_tick = (ticks / CLOCK_TICKS_PER_CLOCK + 1u) * CLOCK_TICKS_PER_CLOCK;
+        app->clock.pos = ticks;
+    }
+    bool apply_tempo = app->cfg.clock_mode == CLOCK_FOLLOW
+                           ? (app->cfg.tempo_us_per_quarter != old_tempo && app->clock.count == 0)
+                           : (app->cfg.tempo_us_per_quarter != old_tempo || old_clock_mode == CLOCK_FOLLOW);
+    if (apply_tempo) {
+        transport_set_tempo(&app->transport, HAL_NOW(app), app->cfg.tempo_us_per_quarter);
+    }
     app_set_memory(app, &memory);
     app->settings_applied = applied;
     for (uint8_t p = 0; p < CHORD_MAX_PARTS; p++) {
@@ -968,6 +1017,7 @@ static bool chord_takes_channel(const app_t *app, const midi_msg_t *m)
 }
 
 /* ---- patterns + recording (M13a) ------------------------------------------------ */
+#ifndef MR_NO_PART_PATTERNS
 
 #define BAR_TICKS (4u * TRANSPORT_PPQ)
 
@@ -1449,6 +1499,7 @@ app_rec_state_t app_rec_state(const app_t *app, uint8_t *armed_port)
     if (armed_port) *armed_port = app->rec.port;
     return (app_rec_state_t)REC_STATE(app);
 }
+#endif /* MR_NO_PART_PATTERNS */
 
 void app_feed(app_t *app, uint8_t port, uint8_t byte)
 {
@@ -1471,6 +1522,7 @@ void app_feed(app_t *app, uint8_t port, uint8_t byte)
             }
             break;
         }
+#ifndef MR_NO_PART_PATTERNS
         if (r->chord_enabled && midi_is_note_off(&msg) && rec_taken(app, msg.data1)) {
             /* a key above the split went only to the recorder: so does its key-up, even
              * after the take ended (the chord engine never saw it go down) */
@@ -1491,6 +1543,7 @@ void app_feed(app_t *app, uint8_t port, uint8_t byte)
                 break;
             }
         }
+#endif
         if (r->chord_enabled && !midi_is_realtime(msg.status) &&
             chord_handle(&in->chord, &msg, HAL_NOW(app))) {
             break;
@@ -1595,7 +1648,9 @@ void app_tick(app_t *app)
     }
     mix_tick(app);
     drift_tick(app, now);
+#ifndef MR_NO_PART_PATTERNS
     rec_tick(app);
+#endif
 }
 
 const app_stats_t *app_stats(const app_t *app) { return &app->stats; }
@@ -1631,10 +1686,12 @@ bool app_next_due(const app_t *app, uint32_t *due_us)
             note_earliest(&have, &best, now, t);
         }
     }
+#ifndef MR_NO_PART_PATTERNS
     uint32_t rec_at;
     if (rec_due(app, &rec_at)) {
         note_earliest(&have, &best, now, transport_time_of(&app->transport, rec_at));
     }
+#endif
     for (uint8_t p = 0; p < CHORD_MAX_PARTS; p++) {
         if (drift_active(app, p)) {
             const app_bend_t *b = &app->part_bend[p];
@@ -1685,6 +1742,32 @@ uint32_t app_tap_tempo(app_t *app)
 }
 
 const chord_harmony_t *app_harmony(const app_t *app) { return &app->in[0].chord.harmony; }
+uint32_t app_harmony_rev(const app_t *app) { return app->in[0].chord.harmony_rev; }
+uint32_t app_harmony_at_us(const app_t *app) { return app->in[0].chord.harmony_at_us; }
+
+void app_set_song_harmony(app_t *app, const chord_harmony_t *h)
+{
+    uint32_t now = HAL_NOW(app);
+    for (uint8_t i = 0; i < app->in_count; i++) {
+        app_input_t *in = &app->in[i];
+        if (app->cfg.route[in->port].chord_enabled) {
+            chord_set_song_harmony(&in->chord, h, now);
+        }
+    }
+    mix_tick(app);
+}
+
+void app_release_song(app_t *app)
+{
+    uint32_t now = HAL_NOW(app);
+    for (uint8_t i = 0; i < app->in_count; i++) {
+        app_input_t *in = &app->in[i];
+        if (app->cfg.route[in->port].chord_enabled) {
+            chord_release_song(&in->chord, now);
+        }
+    }
+    mix_tick(app);
+}
 
 const chord_shape_t *app_memory(const app_t *app)
 {

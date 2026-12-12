@@ -361,32 +361,24 @@ void mr_panel_view(const mr_panel_t *p, mr_panel_view_t *v)
 
 /* ---- chord names ---------------------------------------------------------- */
 
-static const char *const k_notes[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+static const char k_notes[] = "C\0" "C#\0" "D\0" "D#\0" "E\0" "F\0" "F#\0" "G\0" "G#\0" "A\0" "A#\0" "B";
 
 /* Pitch-class sets above the root (bit n = n semitones) and their names. */
-static const struct {
-    uint16_t set;
-    const char *name;
-} k_qualities[] = {
-    {0x091, ""},      /* 0 4 7 */
-    {0x089, "m"},     /* 0 3 7 */
-    {0x049, "dim"},   /* 0 3 6 */
-    {0x111, "aug"},   /* 0 4 8 */
-    {0x0A1, "sus4"},  /* 0 5 7 */
-    {0x085, "sus2"},  /* 0 2 7 */
-    {0x491, "7"},     /* 0 4 7 10 */
-    {0x891, "maj7"},  /* 0 4 7 11 */
-    {0x489, "m7"},    /* 0 3 7 10 */
-    {0x449, "m7b5"},  /* 0 3 6 10 */
-    {0x249, "dim7"},  /* 0 3 6 9 */
-    {0x291, "6"},     /* 0 4 7 9 */
-    {0x289, "m6"},    /* 0 3 7 9 */
-    {0x889, "mMaj7"}, /* 0 3 7 11 */
-    {0x4A1, "7sus4"}, /* 0 5 7 10 */
-    {0x011, "(no5)"}, /* 0 4 */
-    {0x009, "m(no5)"},/* 0 3 */
-    {0x081, "5"},     /* 0 7 */
+static const uint16_t k_qual_sets[] = {
+    0x091, 0x089, 0x049, 0x111, 0x0A1, 0x085, 0x491, 0x891, 0x489,
+    0x449, 0x249, 0x291, 0x289, 0x889, 0x4A1, 0x011, 0x009, 0x081,
 };
+static const char k_qual_names[] =
+    "\0" "m\0" "dim\0" "aug\0" "sus4\0" "sus2\0" "7\0" "maj7\0" "m7\0"
+    "m7b5\0" "dim7\0" "6\0" "m6\0" "mMaj7\0" "7sus4\0" "(no5)\0" "m(no5)\0" "5";
+
+static const char *panel_nth_str(const char *p, size_t n)
+{
+    while (n) {
+        if (!*p++) n--;
+    }
+    return p;
+}
 
 size_t mr_panel_chord_name(const chord_harmony_t *h, char *buf, size_t cap)
 {
@@ -399,14 +391,14 @@ size_t mr_panel_chord_name(const chord_harmony_t *h, char *buf, size_t cap)
     uint16_t set = 0;
     for (uint8_t i = 0; i < h->count && i < CHORD_MAX_VOICES; i++) set |= (uint16_t)(1u << (h->intervals[i] % 12u));
     const char *q = "?";
-    for (size_t i = 0; i < sizeof k_qualities / sizeof k_qualities[0]; i++) {
-        if (k_qualities[i].set == set) {
-            q = k_qualities[i].name;
+    for (size_t i = 0; i < sizeof k_qual_sets / sizeof k_qual_sets[0]; i++) {
+        if (k_qual_sets[i] == set) {
+            q = panel_nth_str(k_qual_names, i);
             break;
         }
     }
     if (set == 0x001) q = ""; /* a single note */
-    sb_str(&s, k_notes[h->root % 12u]);
+    sb_str(&s, panel_nth_str(k_notes, h->root % 12u));
     sb_str(&s, q);
     if (h->inversion) {
         sb_char(&s, ' ');

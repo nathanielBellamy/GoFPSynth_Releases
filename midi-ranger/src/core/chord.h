@@ -36,6 +36,12 @@
 #include "midi.h"
 #include "transport.h"
 
+#ifdef MR_NO_PART_PATTERNS
+#ifndef MR_NO_RECORDING
+#define MR_NO_RECORDING 1
+#endif
+#endif
+
 #define CHORD_MAX_VOICES 4
 #define CHORD_NUM_SHAPES 4      /* indexed by (held key count - 1), clamped */
 #define CHORD_MAX_PARTS 16      /* bit n of a part mask = part n */
@@ -447,6 +453,7 @@ typedef struct {
     bool rat_seq;        /* repeating a sequence step (rat_vels, seq note offs) */
     uint8_t rat_vels[CHORD_MAX_VOICES];
     uint32_t rat_tick, rat_len, rat_delay_us;
+#ifndef MR_NO_PART_PATTERNS
     /* Pattern clock: steps.next_tick = the next trig's tick */
     uint32_t pat_last;   /* tick of the last trig played (none again before it) */
     uint32_t pat_origin; /* the pass origin next_tick was found from            */
@@ -462,6 +469,7 @@ typedef struct {
         uint32_t off_tick;
     } seq_off[CHORD_MAX_VOICES];
     uint8_t seq_off_count;
+#endif
     /* Random leapfrog (CHORD_RHYTHM_RANDOM with harmony > 1): previous step's notes */
     uint8_t rand_prev[CHORD_MAX_VOICES];
     uint8_t rand_prev_count;
@@ -488,9 +496,15 @@ typedef struct {
 
     chord_harmony_t harmony; /* what's sounding (count 0 = nothing) */
     chord_harmony_t last;    /* the last harmony that wasn't silence      */
+    uint32_t harmony_rev;    /* +1 each time live detect() updates harmony */
+    uint32_t harmony_at_us;  /* gesture start timestamp of the last detect() */
+    uint32_t gesture_us;     /* µs timestamp of the first key in the pending settle window */
+    bool song_active;        /* true while Song Engine drives harmony directly */
     bool hold;               /* keys don't change the harmony (recording) */
     bool phase_lock;         /* a new gesture doesn't re-phase the passes (recording, M13e) */
+#ifndef MR_NO_PART_PATTERNS
     const chord_pattern_t *patterns; /* [CHORD_MAX_PARTS], or NULL (no pattern clock) */
+#endif
     chord_part_state_t parts[CHORD_MAX_PARTS];
 
     /* Echo: note-ons/offs of leaders, replayed by their followers when due */
@@ -569,6 +583,21 @@ void chord_set_memory(chord_engine_t *e, const chord_shape_t *shape);
 /* Fill (M14): while on, Fill / Not fill conditions change. Live. */
 void chord_set_fill(chord_engine_t *e, bool on);
 
+/* Direct Song Engine harmony injection (plan/05): 0 ms settle delay, smooth diff-voicing.
+ * Passing NULL or count == 0 silences (a rest inside a playing song). */
+void chord_set_song_harmony(chord_engine_t *e, const chord_harmony_t *h, uint32_t now_us);
+/* Leave Song mode: clears song_active and restores silence (or physically held keys). */
+void chord_release_song(chord_engine_t *e, uint32_t now_us);
+
+/* Named chord quality templates (same 15 shapes as Fingered detection, shared with Song Builder). */
+#define CHORD_QUALITY_COUNT 15u
+const chord_shape_t *chord_quality_shape(uint8_t idx);
+const char *chord_quality_name(uint8_t idx);
+/* Snapshot the chord a single root key produces under `cfg` (+ optional `memory`). */
+void chord_snapshot_root(const chord_config_t *cfg, const chord_shape_t *memory,
+                         uint8_t root, uint8_t vel, chord_harmony_t *out);
+
+#ifndef MR_NO_PART_PATTERNS
 /* Swing on the pattern clock (M13d): how late step `k` of a part's pattern plays, in
  * ticks (odd steps, by the part's swing). Recording measures micro against it. */
 uint32_t chord_pat_swing(const chord_part_t *part, int64_t k);
@@ -620,6 +649,7 @@ void chord_live_release(chord_engine_t *e, uint8_t p);
  * range, not transposed) until chord_live_note_off. */
 void chord_live_note(chord_engine_t *e, uint8_t p, uint8_t note, uint8_t vel, uint32_t skip_until);
 void chord_live_note_off(chord_engine_t *e, uint8_t p, uint8_t note);
+#endif /* MR_NO_PART_PATTERNS */
 
 /* Trig condition `cond` as A:B (A of every B passes); false if it isn't one. */
 bool chord_cond_ab(uint8_t cond, uint8_t *a, uint8_t *b);

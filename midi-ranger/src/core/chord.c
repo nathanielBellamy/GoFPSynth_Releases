@@ -501,6 +501,7 @@ static bool part_plays(chord_engine_t *e, uint8_t p)
     return ok;
 }
 
+#ifndef MR_NO_PART_PATTERNS
 /* A pattern step's own trig condition (M13d), checked before the part's: A:B counts
  * loops of the part's pattern (Elektron-style), not bars. Draws nothing random. */
 static bool step_plays(chord_engine_t *e, uint8_t p, uint8_t cond, uint32_t loop)
@@ -511,6 +512,7 @@ static bool step_plays(chord_engine_t *e, uint8_t p, uint8_t cond, uint32_t loop
     if (updates) e->parts[p].cond_last = ok;
     return ok;
 }
+#endif
 
 static bool pending(const chord_part_state_t *st, uint8_t note)
 {
@@ -625,7 +627,9 @@ static void all_off(chord_engine_t *e, uint8_t p)
     uint8_t n = st->count;
     st->count = 0; /* first: echo bookkeeping below may look at it */
     st->pend_count = 0;
+#ifndef MR_NO_PART_PATTERNS
     st->seq_off_count = 0;
+#endif
     for (uint8_t i = 0; i < n; i++) {
         out_note(e, p, st->channel, st->notes[i], 0, 0);
     }
@@ -1055,8 +1059,10 @@ static void rand_octave(chord_engine_t *e, uint8_t p, uint8_t *notes, uint8_t n)
     }
 }
 
+#ifndef MR_NO_PART_PATTERNS
 static void seq_note_on(chord_engine_t *e, uint8_t p, uint8_t ch, uint8_t note, uint8_t vel, uint32_t delay_us,
                         uint32_t off_tick);
+#endif
 
 /* Maybe ratchet a step that just started: repeat it 2..ratchet_max times inside `rate`
  * (the first hit is the one just played). False: no ratchet this time. `vels`: per-note
@@ -1075,6 +1081,9 @@ static bool try_ratchet(chord_engine_t *e, uint8_t p, const uint8_t *notes, cons
     uint8_t max = part->ratchet_max < 2 ? 2 : part->ratchet_max > 4 ? 4 : part->ratchet_max;
     uint8_t hits = (uint8_t)(2u + xorshift(rng) % (max - 1u));
     uint32_t sub = rate / hits;
+    if (sub == 0) {
+        return false;
+    }
     st->rat_left = (uint8_t)(hits - 1u);
     st->rat_len = sub;
     st->rat_tick = step_tick + sub;
@@ -1090,6 +1099,7 @@ static bool try_ratchet(chord_engine_t *e, uint8_t p, const uint8_t *notes, cons
     return true;
 }
 
+#ifndef MR_NO_PART_PATTERNS
 /* A ratchet hit's length: the gate % of the hit, at least a tick. */
 static uint32_t hit_len(uint8_t gate, uint32_t sub)
 {
@@ -1097,6 +1107,7 @@ static uint32_t hit_len(uint8_t gate, uint32_t sub)
     uint32_t len = sub * g / 100u;
     return len ? len : 1u;
 }
+#endif
 
 /* After a step's first hit: maybe ratchet it (repeat it 2..ratchet_max times inside
  * the step, each hit gated), else gate it normally. */
@@ -1120,13 +1131,16 @@ static void ratchet_tick(chord_engine_t *e, uint8_t p, uint32_t now_tick)
     }
     uint32_t hit = st->rat_tick;
     uint8_t ch = part_channel(e, &e->cfg->parts[p]);
+#ifndef MR_NO_PART_PATTERNS
     if (st->rat_seq) {
         /* sequence notes end on their own: each hit restarts them, gated */
         for (uint8_t i = 0; i < st->rat_n; i++) {
             seq_note_on(e, p, ch, st->rat_notes[i], st->rat_vels[i], st->rat_delay_us,
                         hit + hit_len(st->rat_gate, st->rat_len));
         }
-    } else {
+    } else
+#endif
+    {
         all_off(e, p);
         for (uint8_t i = 0; i < st->rat_n; i++) {
             start_note(e, p, ch, st->rat_notes[i], st->rat_vel, st->rat_offs[i], st->rat_delay_us, 0);
@@ -1156,7 +1170,9 @@ static void emit_step_notes(chord_engine_t *e, uint8_t p, uint8_t ch, const uint
             else old[old_n++] = st->notes[i];
         }
         st->count = kept;
+#ifndef MR_NO_PART_PATTERNS
         st->seq_off_count = 0;
+#endif
     } else {
         all_off(e, p);
     }
@@ -1224,6 +1240,7 @@ static void play_step(chord_engine_t *e, uint8_t p, uint32_t step_tick)
     }
 }
 
+#ifndef MR_NO_PART_PATTERNS
 static int16_t member_note(const chord_part_t *part, int16_t note);
 
 /* ---- pattern clock (M13a): the arp moves on the pattern's trigs ------------------ */
@@ -1603,15 +1620,18 @@ static void pattern_start(chord_engine_t *e, uint8_t p)
     pat_schedule(e, p, now_tick);
     pattern_tick(e, p, now_tick); /* a trig on the first key plays right away */
 }
+#endif /* MR_NO_PART_PATTERNS */
 
 static void arp_start(chord_engine_t *e, uint8_t p)
 {
     chord_part_state_t *st = &e->parts[p];
     uint32_t now_tick = transport_ticks(e->tr, e->now_us);
+#ifndef MR_NO_PART_PATTERNS
     if (st->mode == MODE_PATTERN) {
         pattern_start(e, p);
         return;
     }
+#endif
     st->step = 0;
     st->rand_prev_count = 0;
     stepper_start(e, &st->steps, rate_ticks(e->cfg->parts[p].rate), now_tick);
@@ -1629,7 +1649,9 @@ static void part_halt(chord_engine_t *e, uint8_t p)
     st->off_pending = false;
     st->rat_left = 0;
     st->hold_skip = false;
+#ifndef MR_NO_PART_PATTERNS
     st->pat_live = false;
+#endif
     st->rand_prev_count = 0;
 }
 
@@ -1646,10 +1668,12 @@ static void arp_tick(chord_engine_t *e, uint8_t p)
     chord_part_state_t *st = &e->parts[p];
     uint32_t now_tick = transport_ticks(e->tr, e->now_us);
 
+#ifndef MR_NO_PART_PATTERNS
     if (st->mode == MODE_PATTERN) {
         pattern_tick(e, p, now_tick);
         return;
     }
+#endif
     gate_tick(e, p, now_tick);
     ratchet_tick(e, p, now_tick);
     uint32_t step_tick;
@@ -1685,6 +1709,7 @@ static int16_t member_note(const chord_part_t *part, int16_t note)
     return note < lo || note > MIDI_NOTE_COUNT - 1 ? -1 : note;
 }
 
+#ifndef MR_NO_PART_PATTERNS
 /* Has member p's own pattern a trig (that plays) in the step at `tick`? Its accent. */
 static bool member_trig(chord_engine_t *e, uint8_t p, uint32_t tick, uint8_t *accent)
 {
@@ -1696,6 +1721,7 @@ static bool member_trig(chord_engine_t *e, uint8_t p, uint32_t tick, uint8_t *ac
     *accent = s->vel ? s->vel : CHORD_PAT_VEL_DEFAULT;
     return true;
 }
+#endif
 
 static void ens_play_step(chord_engine_t *e, uint32_t step_tick)
 {
@@ -1712,10 +1738,12 @@ static void ens_play_step(chord_engine_t *e, uint32_t step_tick)
     uint8_t open = 0;
     for (uint8_t i = 0; i < n; i++) {
         uint8_t a = CHORD_PAT_VEL_DEFAULT;
+#ifndef MR_NO_PART_PATTERNS
         if (e->cfg->parts[members[i]].clock == CHORD_CLOCK_PATTERN && e->patterns &&
             !member_trig(e, members[i], step_tick, &a)) {
             continue;
         }
+#endif
         accent[open] = a;
         members[open++] = members[i];
     }
@@ -1949,8 +1977,13 @@ static uint8_t mode_of(const chord_engine_t *e, const chord_part_t *part)
     }
     if (part->rhythm == CHORD_RHYTHM_ENSEMBLE) return MODE_ENSEMBLE;
     if (part->rhythm == CHORD_RHYTHM_ECHO) return MODE_ECHO;
+#ifndef MR_NO_PART_PATTERNS
     if (part->rhythm == CHORD_RHYTHM_SEQ) return MODE_PATTERN; /* always on its pattern */
     return part->clock == CHORD_CLOCK_PATTERN && e->patterns ? MODE_PATTERN : MODE_STEPS;
+#else
+    if (part->rhythm == CHORD_RHYTHM_SEQ) return MODE_HOLD;
+    return MODE_STEPS;
+#endif
 }
 
 static void render_part(chord_engine_t *e, uint8_t p)
@@ -1966,17 +1999,22 @@ static void render_part(chord_engine_t *e, uint8_t p)
         part_halt(e, p);
         st->mode = mode;
     }
+#ifndef MR_NO_PART_PATTERNS
     const chord_part_t *part = &e->cfg->parts[p];
     bool seq = part->rhythm == CHORD_RHYTHM_SEQ;
     bool held = seq && part->seq_gate == CHORD_SEQ_HELD;
     /* A Free sequence plays on with the transport rolling, keys or not. */
     bool sounding = e->harmony.count > 0 || (seq && !held && e->tr && e->tr->playing);
+#else
+    bool sounding = e->harmony.count > 0;
+#endif
     if (mode == MODE_HOLD) {
         render_hold(e, p);
     } else if (mode == MODE_ECHO) {
         /* driven by its leader's notes; keeps its tail after the keys are released */
     } else if (!sounding) {
         part_stop(e, p);
+#ifndef MR_NO_PART_PATTERNS
         st->own_origin = false;
     } else if (held && e->new_chord) {
         /* Held: every new chord starts the sequence again, from its first step */
@@ -1985,10 +2023,13 @@ static void render_part(chord_engine_t *e, uint8_t p)
         st->origin = transport_ticks(e->tr, e->now_us);
         st->steps.running = false;
         arp_start(e, p);
+#endif
     } else if ((mode == MODE_STEPS || mode == MODE_PATTERN) && !st->steps.running) {
         arp_start(e, p);
+#ifndef MR_NO_PART_PATTERNS
     } else if (mode == MODE_PATTERN) {
         pat_schedule(e, p, transport_ticks(e->tr, e->now_us)); /* length / rate may have changed */
+#endif
     }
     /* else: running steps / the ensemble pick the new harmony up at their next step */
 }
@@ -2188,9 +2229,10 @@ static void detect(chord_engine_t *e)
 {
     chord_harmony_t *h = &e->harmony;
     bool from_silence = h->count == 0;
+    bool was_pending = e->pending;
     e->pending = false;
-    if (e->hold) {
-        return; /* recording: the harmony stays */
+    if (e->hold || e->song_active) {
+        return; /* recording or song engine owns the harmony */
     }
     h->count = 0;
     h->inversion = 0;
@@ -2211,6 +2253,8 @@ static void detect(chord_engine_t *e)
         }
     }
     if (h->count) e->last = *h;
+    e->harmony_at_us = (was_pending && h->count) ? e->gesture_us : e->now_us;
+    e->harmony_rev++;
     e->new_chord = true;
     render_all(e);
     e->new_chord = false;
@@ -2280,6 +2324,7 @@ bool chord_handle(chord_engine_t *e, const midi_msg_t *msg, uint32_t now_us)
         return false;
     }
 
+    if (!e->pending) e->gesture_us = now_us;
     e->pending = true;
     e->changed_at = now_us;
     if (e->cfg->settle_ms == 0) {
@@ -2305,10 +2350,10 @@ void chord_tick(chord_engine_t *e, uint32_t now_us)
     if (e->nudge_count) {
         nudge_run(e, false);
     }
-    if (!e->cfg->latch && !e->hold && e->held_count != e->down_count) {
+    if (!e->cfg->latch && !e->hold && !e->song_active && e->held_count != e->down_count) {
         unlatch(e);
     }
-    if (e->pending && (uint32_t)(now_us - e->changed_at) >= (uint32_t)e->cfg->settle_ms * 1000u) {
+    if (e->pending && !e->song_active && (uint32_t)(now_us - e->changed_at) >= (uint32_t)e->cfg->settle_ms * 1000u) {
         detect(e);
     }
     if (e->tr == NULL) {
@@ -2321,7 +2366,7 @@ void chord_tick(chord_engine_t *e, uint32_t now_us)
     }
     e->was_playing = e->tr->playing;
     if (edge) {
-        if (!e->tr->playing && e->cfg->latch && !e->hold && e->held_count != e->down_count) {
+        if (!e->tr->playing && e->cfg->latch && !e->hold && !e->song_active && e->held_count != e->down_count) {
             unlatch(e); /* transport stopped: release held chord (HOLD stays armed) */
         } else {
             render_all(e); /* Free sequences start / stop with the transport */
@@ -2386,9 +2431,11 @@ bool chord_next_due(const chord_engine_t *e, uint32_t *due_us)
         if (st->rat_left) {
             earliest(&have, &best, now, transport_time_of(e->tr, st->rat_tick));
         }
+#ifndef MR_NO_PART_PATTERNS
         for (uint8_t i = 0; i < st->seq_off_count; i++) {
             earliest(&have, &best, now, transport_time_of(e->tr, st->seq_off[i].off_tick));
         }
+#endif
         for (uint8_t i = 0; i < st->pend_count; i++) {
             earliest(&have, &best, now, st->pend[i].due_us);
         }
@@ -2414,6 +2461,7 @@ void chord_refresh(chord_engine_t *e, uint32_t now_us)
 void chord_panic(chord_engine_t *e)
 {
     e->hold = false;
+    e->song_active = false;
     memset(e->held, 0, sizeof e->held);
     e->held_count = 0;
     memset(e->down, 0, sizeof e->down);
@@ -2440,7 +2488,104 @@ void chord_set_memory(chord_engine_t *e, const chord_shape_t *shape)
     if (e->memory.count > CHORD_MAX_VOICES) e->memory.count = CHORD_MAX_VOICES;
 }
 
+/* ---- Song Engine direct harmony injection + chord snapshot helpers (plan/05) ---- */
+
+void chord_set_song_harmony(chord_engine_t *e, const chord_harmony_t *h, uint32_t now_us)
+{
+    e->now_us = now_us;
+    e->pending = false;
+    e->song_active = true;
+    bool from_silence = e->harmony.count == 0;
+    if (h && h->count > 0) {
+        e->harmony = *h;
+        if (e->harmony.count > CHORD_MAX_VOICES) e->harmony.count = CHORD_MAX_VOICES;
+        e->last = e->harmony;
+        /* Populate press order ascending so CHORD_RHYTHM_PLAYED works on song chords. */
+        e->order_count = 0;
+        for (uint8_t i = 0; i < e->harmony.count && e->order_count < sizeof e->order; i++) {
+            uint16_t n = (uint16_t)(e->harmony.root + e->harmony.intervals[i]);
+            if (n < MIDI_NOTE_COUNT) e->order[e->order_count++] = (uint8_t)n;
+        }
+        if (from_silence && e->tr && !e->tr->playing && !e->phase_lock) {
+            restart_passes(e, transport_ticks(e->tr, e->now_us));
+        }
+    } else {
+        e->harmony.count = 0;
+        e->harmony.inversion = 0;
+        e->order_count = 0;
+    }
+    e->new_chord = true;
+    render_all(e);
+    e->new_chord = false;
+}
+
+void chord_release_song(chord_engine_t *e, uint32_t now_us)
+{
+    if (!e->song_active) return;
+    e->now_us = now_us;
+    e->song_active = false;
+    e->harmony.count = 0;
+    e->harmony.inversion = 0;
+    e->order_count = 0;
+    if (e->held_count > 0) {
+        detect(e);
+    } else {
+        e->new_chord = true;
+        render_all(e);
+        e->new_chord = false;
+    }
+}
+
+const chord_shape_t *chord_quality_shape(uint8_t idx)
+{
+    return &k_fingered[idx < NUM_FINGERED ? idx : 0];
+}
+
+const char *chord_quality_name(uint8_t idx)
+{
+    static const char k_qnames[] =
+        "Maj\0Min\0Dim\0Aug\0Sus4\0Sus2\0" "7\0Maj7\0m7\0m7b5\0Dim7\0" "6\0m6\0mMaj7\0" "7sus4";
+    uint8_t n = idx < NUM_FINGERED ? idx : 0;
+    const char *p = k_qnames;
+    while (n) {
+        if (!*p++) n--;
+    }
+    return p;
+}
+
+void chord_snapshot_root(const chord_config_t *cfg, const chord_shape_t *memory,
+                         uint8_t root, uint8_t vel, chord_harmony_t *out)
+{
+    memset(out, 0, sizeof *out);
+    out->root = root & 0x7Fu;
+    out->velocity = vel ? vel : 100u;
+    if (cfg && cfg->mode == CHORD_MODE_DIATONIC) {
+        const uint8_t *sc = k_scales[cfg->scale < CHORD_NUM_SCALES ? cfg->scale : 0];
+        uint8_t rel = (uint8_t)((out->root % 12u + 12u - cfg->key % 12u) % 12u);
+        uint8_t d = 0;
+        for (uint8_t i = 0; i < 7; i++) {
+            if (sc[i] <= rel) d = i;
+        }
+        out->root = (uint8_t)(out->root - (rel - sc[d]));
+        out->count = 3;
+        for (uint8_t k = 0; k < 3; k++) {
+            uint8_t deg = (uint8_t)(d + 2u * k);
+            out->intervals[k] = (uint8_t)(sc[deg % 7u] + 12u * (deg / 7u) - sc[d]);
+        }
+        return;
+    }
+    if (cfg && cfg->mode == CHORD_MODE_MEMORY && memory && memory->count > 0) {
+        out->count = memory->count > CHORD_MAX_VOICES ? CHORD_MAX_VOICES : memory->count;
+        memcpy(out->intervals, memory->intervals, out->count);
+        return;
+    }
+    const chord_shape_t *sh = cfg ? &cfg->shapes[0] : &k_default_shapes[0];
+    out->count = sh->count > CHORD_MAX_VOICES ? CHORD_MAX_VOICES : (sh->count ? sh->count : 3u);
+    memcpy(out->intervals, sh->intervals, out->count);
+}
+
 /* ---- patterns + recording (M13) ---------------------------------------------- */
+#ifndef MR_NO_PART_PATTERNS
 
 void chord_set_patterns(chord_engine_t *e, const chord_pattern_t *patterns)
 {
@@ -2628,3 +2773,4 @@ int16_t chord_seq_transpose(uint8_t mode, uint8_t note, uint8_t ref, uint8_t ref
     }
     return (int16_t)(out < 0 || out > MIDI_NOTE_COUNT - 1 ? -1 : out);
 }
+#endif /* MR_NO_PART_PATTERNS */

@@ -48,8 +48,6 @@ extern "C" {
 }
 #include "fd_stripes.h"
 
-#define FD_VERSION_STR "0.1.0"
-
 namespace fd {
 
 using namespace gf;
@@ -1819,6 +1817,6 @@ static FUnknown* createInstance(void*) { return (IAudioProcessor*)new SynthPlugi
 BEGIN_FACTORY_DEF("GoFPSynth", "https://github.com/nathanielBellamy", "mailto:")
 
 DEF_CLASS2(INLINE_UID_FROM_FUID(fd::kUID), PClassInfo::kManyInstances, kVstAudioEffectClass, "Formula Drum (GoFP)", 0,
-           Steinberg::Vst::PlugType::kInstrumentDrum, FD_VERSION_STR, kVstVersionString, fd::createInstance)
+           Steinberg::Vst::PlugType::kInstrumentDrum, GF_VERSION_STR, kVstVersionString, fd::createInstance)
 
 END_FACTORY

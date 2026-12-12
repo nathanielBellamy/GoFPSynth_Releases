@@ -6,8 +6,8 @@ A 16-part **MIDI conductor**: play one keyboard, and Midi Ranger decides which i
 
 The same portable, allocation-free **C11** core runs as a **VST3 plug-in** (standalone, and embedded inside Fuzz Buck & Gnomerheim), bare-metal firmware for the **STM32H753 (`NUCLEO-H753ZI`)**, and unofficial open firmware for the **M-VAVE FM-1** pocket synthesizer.
 
-- **Download VST3 (`v1.0.0`, macOS Universal `arm64` + `x86_64`):** [`midi-ranger-v1.0.0-macos-universal-vst3.zip`](https://github.com/nathanielBellamy/releases/releases/download/v1.0.0/midi-ranger-v1.0.0-macos-universal-vst3.zip)
-- **Download M-VAVE FM-1 Firmware (`v1.0.0`):** [Browser Workbench (`.html`)](https://github.com/nathanielBellamy/releases/releases/download/v1.0.0/midi-ranger-fm1-v1.0.0-workbench.html) · [Firmware (`.fwsc`)](https://github.com/nathanielBellamy/releases/releases/download/v1.0.0/midi-ranger-fm1-v1.0.0.fwsc) · [FM-1 Install & Play Guide](docs/fm1-install.md)
+- **Download VST3 (`v1.0.1`, macOS Universal `arm64` + `x86_64`):** [`midi-ranger-v1.0.1-macos-universal-vst3.zip`](https://github.com/nathanielBellamy/GoFPSynth_Releases/releases/download/v1.0.1/midi-ranger-v1.0.1-macos-universal-vst3.zip)
+- **Download M-VAVE FM-1 Firmware (`v1.0.1`):** [Browser Workbench (`.html`)](https://github.com/nathanielBellamy/GoFPSynth_Releases/releases/download/v1.0.1/midi-ranger-fm1-v1.0.1-workbench.html) · [Firmware (`.fwsc`)](https://github.com/nathanielBellamy/GoFPSynth_Releases/releases/download/v1.0.1/midi-ranger-fm1-v1.0.1.fwsc) · [FM-1 Install & Play Guide](docs/fm1-install.md)
 - **License:** [GNU GPL v3 or later](LICENSE) — free to use, study, modify, and share, **with no warranty**.
 
 ![Midi Ranger Editor — Vintage Amber](../screenshots/midi-ranger-editor.jpg)
@@ -34,6 +34,9 @@ Every one of the **16 parts** voices the detected harmony independently:
 - **Rate, Gate, Span, Swing & Nudge:** Rates from 16 bars down to 1/32T, step gate 5–100%, octave span, swing, and per-part **Nudge** (0–50 ms delay for flams across synths).
 - **Step Sequencer & Live Recorder:** Record live keys, split-keyboard lines, or freeze a part's generated output into per-part patterns with per-step trig, accent, length, micro-timing, conditions, tie, and up to 4 notes.
 
+### Song editor
+Record a chord progression, chain patterns into a song and capture knob movements as parameter locks. The plug-in stores up to 16 patterns. The FM-1 has its own bank of eight patterns.
+
 ### Elektron-Style Chance, Variation & Vintage Drift
 - **Chance & Trig Conditions:** Per-part probability % plus *Always*, *1st / Not 1st*, *Fill / Not Fill*, *Pre / Not Pre*, *Nei / Not Nei* (answer another part's roll), and *A:B* bar ratios (1:2 … 8:8).
 - **Random variation:** Per-part *Rnd octave*, *Rnd note*, and *Ratchet* (2–4×), each backed by its own isolated RNG with deterministic *Seed* and 1/2/4/8-bar *Lock*.
@@ -55,7 +58,7 @@ Every one of the **16 parts** voices the detected harmony independently:
 
 ## M-VAVE FM-1 Firmware
 
-Midi Ranger also builds as unofficial open firmware on top of **M-VAVE FM1 Open V14**, transforming the FM-1 into a **7-voice conducted multitimbral synth ensemble (`DX7`, `303`, `PSG`, `Pluck`) + dedicated Track 8 11-voice `808` drum machine and 64-step sequencer**, controlled through a dedicated 4-menu panel UI (`MIDI-RANGER → VOICE → DRUM → MIX`) with full button/key LED feedback.
+The unofficial FM1 Open V14 firmware adds a SONG menu alongside MIDI-RANGER, VOICE, DRUM and MIX. Record and chain chord patterns, play Voice 7 over six conducted voices and run the 808 sequencer independently on Track 8. The FM-1 automatically saves your live setup and has 16 project slots. A plug-in settings import leaves the FM-1 song intact.
 
 Read the complete backup, flashing, controls, and recovery guide in [**docs/fm1-install.md**](docs/fm1-install.md).
 
@@ -79,7 +82,7 @@ midi-ranger/
 │       ├── plugin/          # Sample-accurate host-block C adapter + scene plugin
 │       ├── vst3/            # VST3 shell, themed VSTGUI editor, smoke & snapshot hosts
 │       ├── stm32h7/         # NUCLEO-H753ZI clocks, UARTs, linker script, main superloop
-│       └── fm1/             # M-VAVE FM-1 adapter, FM1 Open patch, 4-menu UI, stage.sh, e2e
+│       └── fm1/             # M-VAVE FM-1 adapter, FM1 Open patch, five-menu UI, stage.sh, e2e
 ├── test/                    # Host unit test suite (ASan/UBSan)
 └── tools/                   # midi_term.py, params_json.c, OpenOCD config, FM-1 helpers
 ```
